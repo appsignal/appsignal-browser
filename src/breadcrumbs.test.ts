@@ -823,6 +823,40 @@ describe("breadcrumbs", () => {
     });
   });
 
+  describe("document load breadcrumb", () => {
+    const navigationEntry = {
+      name: "http://localhost/products",
+      startTime: 0,
+      responseEnd: 120,
+      responseStatus: 200,
+    } as PerformanceNavigationTiming;
+
+    beforeEach(() => {
+      vi.spyOn(performance, "getEntriesByType").mockImplementation((type) =>
+        type === "navigation" ? [navigationEntry] : [],
+      );
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    const documentLoads = () =>
+      getSnapshot().filter((b) => b.category === "network" && b.data?.initiator === "document");
+
+    it("records the document load when network breadcrumbs are on", () => {
+      initBreadcrumbs({ ...defaultBreadcrumbConfig, network: true }, ["http://localhost/ingest/browser"]);
+
+      expect(documentLoads().map((b) => b.message)).toEqual(["GET http://localhost/products"]);
+    });
+
+    it("skips the document load when network breadcrumbs are off", () => {
+      initBreadcrumbs(defaultBreadcrumbConfig, ["http://localhost/ingest/browser"]);
+
+      expect(documentLoads()).toEqual([]);
+    });
+  });
+
   describe("connectivity breadcrumbs", () => {
     it("records the browser going offline and online in the error context", () => {
       initBreadcrumbs(defaultBreadcrumbConfig, ["http://localhost/ingest/browser"]);

@@ -574,6 +574,7 @@ function findAttribute(el: Element, attr: string): string {
 // --- Document load ---
 
 function recordDocumentLoad(): void {
+  if (!config.network) return
   try {
     const entries = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[]
     if (entries.length === 0) return
