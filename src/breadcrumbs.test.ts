@@ -114,7 +114,7 @@ describe("breadcrumbs", () => {
       // ERROR_BUFFER_CATEGORIES explicitly — a safer default than denylist.
       const allowed = [
         "navigation", "click", "network",
-        "console", "error", "long_task", "visibility",
+        "console", "error", "long_task", "visibility", "connectivity",
       ];
       for (const category of allowed) {
         addBreadcrumb({ timestamp: 1, category, message: `${category} crumb` });
@@ -820,6 +820,30 @@ describe("breadcrumbs", () => {
       const vis = getSnapshot().filter((b) => b.category === "visibility");
       expect(vis.length).toBeGreaterThanOrEqual(1);
       expect(vis[0].data?.state).toBeDefined();
+    });
+  });
+
+  describe("connectivity breadcrumbs", () => {
+    it("records the browser going offline and online in the error context", () => {
+      initBreadcrumbs(defaultBreadcrumbConfig, ["http://localhost/ingest/browser"]);
+
+      window.dispatchEvent(new Event("offline"));
+      window.dispatchEvent(new Event("online"));
+
+      const connectivity = getErrorBreadcrumbs().filter((b) => b.category === "connectivity");
+      expect(connectivity.map((b) => [b.message, b.data?.state])).toEqual([
+        ["Browser went offline", "offline"],
+        ["Browser went online", "online"],
+      ]);
+    });
+
+    it("stops recording after destroy", () => {
+      initBreadcrumbs(defaultBreadcrumbConfig, ["http://localhost/ingest/browser"]);
+      destroyBreadcrumbs();
+
+      window.dispatchEvent(new Event("offline"));
+
+      expect(getSnapshot().filter((b) => b.category === "connectivity")).toEqual([]);
     });
   });
 

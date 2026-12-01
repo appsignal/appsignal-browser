@@ -200,6 +200,7 @@ Error payloads carry the **last 25 breadcrumbs**; older entries drop as newer on
 | `console` | `console.warn` and `console.error`, first 200 chars. `console.log` is not patched. |
 | `long_task` | Any main-thread block over 50 ms, with script attribution where the Long Animation Frame API is available. |
 | `visibility` | Tab became hidden or visible. |
+| `connectivity` | The browser went offline or online, from the `offline` and `online` events. |
 | `error` | Each captured error, so an earlier error appears in a later one's trail. |
 
 URLs are scrubbed through `privacy.queryParamsAllowlist`, and requests matching `privacy.networkBlocklist` — or going to the AppSignal endpoint — are skipped entirely. Request and response **bodies are never captured**; attach what you need with `addBreadcrumb` instead.

@@ -33,6 +33,7 @@ const ERROR_BUFFER_CATEGORIES: ReadonlySet<string> = new Set([
   "error",
   "long_task",
   "visibility",
+  "connectivity",
 ]);
 
 let sessionBuffer = new RingBuffer<Breadcrumb>(SESSION_BUFFER_CAPACITY);
@@ -178,6 +179,7 @@ export function initBreadcrumbs(
   initLongTasks();
   initScrollDepth();
   initVisibility();
+  initConnectivity();
   initTabLifecycle();
 }
 
@@ -1123,6 +1125,27 @@ function initVisibility(): void {
     });
   });
   cleanups.push(off);
+}
+
+// --- Connectivity tracking ---
+
+function initConnectivity(): void {
+  const record = (state: "online" | "offline") => () => {
+    addBreadcrumb({
+      timestamp: Date.now(),
+      category: "connectivity",
+      message: `Browser went ${state}`,
+      data: { state },
+    });
+  };
+  const onOnline = record("online");
+  const onOffline = record("offline");
+  window.addEventListener("online", onOnline);
+  window.addEventListener("offline", onOffline);
+  cleanups.push(
+    () => window.removeEventListener("online", onOnline),
+    () => window.removeEventListener("offline", onOffline),
+  );
 }
 
 // --- Tab lifecycle tracking ---
