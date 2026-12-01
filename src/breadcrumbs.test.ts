@@ -825,7 +825,7 @@ describe("breadcrumbs", () => {
 
   describe("document load breadcrumb", () => {
     const navigationEntry = {
-      name: "http://localhost/products",
+      name: "http://localhost/products?token=secret&utm_source=mail",
       startTime: 0,
       responseEnd: 120,
       responseStatus: 200,
@@ -848,6 +848,29 @@ describe("breadcrumbs", () => {
       initBreadcrumbs({ ...defaultBreadcrumbConfig, network: true }, ["http://localhost/ingest/browser"]);
 
       expect(documentLoads().map((b) => b.message)).toEqual(["GET http://localhost/products"]);
+    });
+
+    it("keeps only allowlisted query params in the document load URL", () => {
+      initBreadcrumbs(
+        { ...defaultBreadcrumbConfig, network: true },
+        ["http://localhost/ingest/browser"],
+        ["utm_*"],
+      );
+
+      expect(documentLoads().map((b) => [b.message, b.data?.url])).toEqual([
+        ["GET http://localhost/products?utm_source=mail", "http://localhost/products?utm_source=mail"],
+      ]);
+    });
+
+    it("skips the document load when its URL is blocklisted", () => {
+      initBreadcrumbs(
+        { ...defaultBreadcrumbConfig, network: true },
+        ["http://localhost/ingest/browser"],
+        [],
+        ["localhost/products"],
+      );
+
+      expect(documentLoads()).toEqual([]);
     });
 
     it("skips the document load when network breadcrumbs are off", () => {

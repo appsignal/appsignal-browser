@@ -579,12 +579,14 @@ function recordDocumentLoad(): void {
     const entries = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[]
     if (entries.length === 0) return
     const nav = entries[0]
+    if (isBlocklisted(nav.name)) return
+    const url = scrubUrl(nav.name, queryParamsAllowlist)
 
     const duration = Math.round(nav.responseEnd - nav.startTime)
     const data: Record<string, unknown> = {
       initiator: "document",
       method: "GET",
-      url: nav.name,
+      url,
       status: nav.responseStatus || 200,
       duration,
     }
@@ -596,7 +598,7 @@ function recordDocumentLoad(): void {
     addBreadcrumb({
       timestamp: Math.round(nav.startTime + timeOrigin()),
       category: "network",
-      message: `GET ${nav.name}`,
+      message: `GET ${url}`,
       data,
     })
   } catch {
