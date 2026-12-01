@@ -5,7 +5,7 @@ import { getLastErrorTimestamp } from "./errors.js";
 import { traceIdForRequest } from "./tracing.js";
 import { safeUrl, globMatch, scrubUrl, timeOrigin, errorLike, pruneRecordForJson, applyHook, attemptCleanup } from "./utils.js";
 import { onAfterRequest, type RequestResult } from "./network-hook.js";
-import { onVisibilityChange, onPageHide } from "./lifecycle.js";
+import { onVisibilityChange, onPageHide, onConnectivityChange } from "./lifecycle.js";
 
 // Two parallel ring buffers, split at write time:
 //
@@ -1131,22 +1131,15 @@ function initVisibility(): void {
 // --- Connectivity tracking ---
 
 function initConnectivity(): void {
-  const record = (state: "online" | "offline") => () => {
+  const off = onConnectivityChange((state) => {
     addBreadcrumb({
       timestamp: Date.now(),
       category: "connectivity",
       message: `Browser went ${state}`,
       data: { state },
     });
-  };
-  const onOnline = record("online");
-  const onOffline = record("offline");
-  window.addEventListener("online", onOnline);
-  window.addEventListener("offline", onOffline);
-  cleanups.push(
-    () => window.removeEventListener("online", onOnline),
-    () => window.removeEventListener("offline", onOffline),
-  );
+  });
+  cleanups.push(off);
 }
 
 // --- Tab lifecycle tracking ---

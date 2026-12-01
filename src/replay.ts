@@ -9,7 +9,7 @@ import { getSessionId, getTabId } from "./session.js";
 import { sendReplayChunk } from "./transport.js";
 import { onBeforeNavigation } from "./breadcrumbs.js";
 import { storage, seededRandom } from "./utils.js";
-import { onVisibilityChange, onPageHide } from "./lifecycle.js";
+import { onVisibilityChange, onPageHide, onConnectivityChange } from "./lifecycle.js";
 import { onErrorReported } from "./errors.js";
 
 let config: ReplayConfig;
@@ -95,8 +95,12 @@ export function initReplay(
       if (isRecording) flushChunk();
     });
 
-    window.addEventListener("offline", pauseForOffline);
-    window.addEventListener("online", resumeForOffline);
+    lifecycleUnsubscribers.push(
+      onConnectivityChange((state) => {
+        if (state === "offline") pauseRecording("offline");
+        else resumeRecording("offline");
+      }),
+    );
 
     // Pause rrweb on tab hide so background tabs don't emit incrementals
     // against a DOM the user isn't looking at — on resume rrweb naturally
@@ -242,9 +246,6 @@ function resumeRecording(reason: PauseReason): void {
   startRecording();
 }
 
-const pauseForOffline = (): void => pauseRecording("offline");
-const resumeForOffline = (): void => resumeRecording("offline");
-
 function flushChunk(useBeacon = false): void {
   if (eventBuffer.length === 0) return;
 
@@ -303,8 +304,6 @@ export function flushReplay(useBeacon = false): void {
 
 export function destroyReplay(): void {
   stopReplay();
-  window.removeEventListener("offline", pauseForOffline);
-  window.removeEventListener("online", resumeForOffline);
   for (const unsub of lifecycleUnsubscribers) unsub();
   lifecycleUnsubscribers = [];
   hadError = false;

@@ -1,6 +1,7 @@
 import type { EventPayload, FrontendTransaction, ReplayChunk } from "./types.js";
 import { logError, attemptCleanup } from "./utils.js";
 import { fetchPastHook } from "./network-hook.js";
+import { onConnectivityChange } from "./lifecycle.js";
 import { SDK_VERSION } from "./version.js";
 
 let baseEndpoint = "";
@@ -41,7 +42,7 @@ interface Queued { body: string; kind: Kind; }
 // were exhausted on 429/5xx or network error.
 let retryQueue: Queued[] = [];
 let retryQueueBytes = 0;
-let listeningForOnline = false;
+let stopOnlineListener: (() => void) | null = null;
 // Pending in-line retry setTimeouts. Tracked so destroyTransport() can
 // cancel them instead of letting a stray fetch fire against a torn-down SDK.
 const pendingRetries = new Set<ReturnType<typeof setTimeout>>();
@@ -64,9 +65,10 @@ export function destroyTransport(): void {
   }
   for (const t of pendingRetries) attemptCleanup("retry timer", () => clearTimeout(t));
   pendingRetries.clear();
-  if (listeningForOnline) {
-    listeningForOnline = false;
-    attemptCleanup("online listener", () => window.removeEventListener("online", flushOnline));
+  if (stopOnlineListener) {
+    const stop = stopOnlineListener;
+    stopOnlineListener = null;
+    attemptCleanup("online listener", stop);
   }
   retryQueue = [];
   retryQueueBytes = 0;
@@ -195,13 +197,15 @@ function enqueue(body: string, kind: Kind): void {
 }
 
 function startOnlineListener(): void {
-  if (listeningForOnline) return;
-  listeningForOnline = true;
-  window.addEventListener("online", flushOnline, { once: true });
+  if (stopOnlineListener) return;
+  stopOnlineListener = onConnectivityChange((state) => {
+    if (state === "online") flushOnline();
+  });
 }
 
 function flushOnline(): void {
-  listeningForOnline = false;
+  stopOnlineListener?.();
+  stopOnlineListener = null;
   drainQueue();
 }
 

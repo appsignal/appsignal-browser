@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import {
   onVisibilityChange,
   onPageHide,
+  onConnectivityChange,
   destroyLifecycle,
 } from "./lifecycle.js";
 
@@ -54,6 +55,51 @@ describe("lifecycle", () => {
 
     expect(a).not.toHaveBeenCalled();
     expect(b).toHaveBeenCalledTimes(1);
+  });
+
+  it("installs a single online and offline listener regardless of subscriber count", () => {
+    const winAdd = vi.spyOn(window, "addEventListener");
+
+    onConnectivityChange(() => {});
+    onConnectivityChange(() => {});
+
+    const types = winAdd.mock.calls.map(([type]) => type);
+    expect(types.filter((type) => type === "online")).toHaveLength(1);
+    expect(types.filter((type) => type === "offline")).toHaveLength(1);
+  });
+
+  it("fans out online and offline to every subscriber", () => {
+    const seen: string[] = [];
+    onConnectivityChange((state) => seen.push(`a:${state}`));
+    onConnectivityChange((state) => seen.push(`b:${state}`));
+
+    window.dispatchEvent(new Event("offline"));
+    window.dispatchEvent(new Event("online"));
+
+    expect(seen).toEqual(["a:offline", "b:offline", "a:online", "b:online"]);
+  });
+
+  it("still calls the next subscriber when one unsubscribes itself", () => {
+    const next = vi.fn();
+    const off = onConnectivityChange(() => off());
+    onConnectivityChange(next);
+
+    window.dispatchEvent(new Event("online"));
+
+    expect(next).toHaveBeenCalledWith("online");
+  });
+
+  it("detaches the online and offline listeners on destroy", () => {
+    const listener = vi.fn();
+    onConnectivityChange(listener);
+    const winRemove = vi.spyOn(window, "removeEventListener");
+
+    destroyLifecycle();
+    window.dispatchEvent(new Event("offline"));
+
+    const types = winRemove.mock.calls.map(([type]) => type);
+    expect(types).toEqual(expect.arrayContaining(["online", "offline"]));
+    expect(listener).not.toHaveBeenCalled();
   });
 });
 
