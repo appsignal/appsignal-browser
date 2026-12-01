@@ -27,7 +27,7 @@ export interface BrowserConfig {
   beforeError?: (event: IncomingError) => IncomingError | null;
   /** Inspect or modify each breadcrumb at the moment it's pushed into the
    * ring buffer, before any flush. Fires for every breadcrumb the SDK
-   * collects (network, click, navigation, console, error, manual). Return
+   * collects (network, click, navigation, console, visibility, connectivity, error, manual). Return
    * null to drop it — the breadcrumb never enters the buffer and ships in
    * neither error payloads nor periodic events payloads. Mutate to redact
    * (PII in messages, sensitive data fields). Runs on the page's hot path;

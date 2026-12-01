@@ -188,7 +188,7 @@ beforeError: (e) => {
 
 ### Breadcrumbs
 
-Ordered timeline of what happened before an error, snapshotted into the error payload. Categories are toggled via `breadcrumbs.*` at `init()`.
+Ordered timeline of what happened before an error, snapshotted into the error payload. Some categories have an on/off option in `breadcrumbs.*` at `init()` (see *Configuration*). To drop a category without an option, use `beforeBreadcrumb`.
 
 Error payloads carry the **last 25 breadcrumbs**; older entries drop as newer ones arrive.
 

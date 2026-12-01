@@ -384,7 +384,7 @@ describe("errors", () => {
       });
     });
 
-    it("derives action per category (navigation, click, console, visibility)", () => {
+    it("derives action per category (navigation, click, console, visibility, connectivity)", () => {
       const crumbs: Breadcrumb[] = [
         {
           timestamp: 1747756795_000, category: "navigation",
@@ -406,6 +406,11 @@ describe("errors", () => {
           message: "hidden",
           data: { state: "hidden" },
         },
+        {
+          timestamp: 1747756801_000, category: "connectivity",
+          message: "Browser went offline",
+          data: { state: "offline" },
+        },
       ];
       getErrorBreadcrumbsMock.mockReturnValue(crumbs);
       initErrors({ enabled: true, sampleRate: 1.0 }, []);
@@ -417,6 +422,7 @@ describe("errors", () => {
         "button#add-to-cart",
         "warn",
         "hidden",
+        "offline",
       ]);
     });
 

@@ -433,6 +433,7 @@ function actionForBreadcrumb(
     case "console":
       return String(data.level ?? "");
     case "visibility":
+    case "connectivity":
     case "tab":
       return String(data.state ?? "");
     default:
