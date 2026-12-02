@@ -295,9 +295,10 @@ export interface FrontendTransaction extends Partial<ErrorTrace> {
   tags: ErrorTags;
   environment: {
     url: string;
-    /** `navigator.onLine` at the moment of the error, as `"true"` or `"false"`.
-     * The processor reads each environment value as a string. */
-    online: string;
+    /** Present only when `navigator.onLine` is `false` at the moment of the
+     * error. A `true` value does not prove that the network works. The
+     * processor reads each environment value as a string. */
+    offline?: "true";
   };
   user_agent: string;
 }

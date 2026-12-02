@@ -484,7 +484,7 @@ describe("errors", () => {
     });
   });
 
-  describe("environment.online", () => {
+  describe("environment.offline", () => {
     let restoreOnLine = (): void => {};
     const setOnLine = (isOnline: boolean): void => {
       const spy = vi.spyOn(navigator, "onLine", "get").mockReturnValue(isOnline);
@@ -501,16 +501,16 @@ describe("errors", () => {
       fireError("boom");
 
       const payload = sendErrorMock.mock.calls[0][0] as FrontendTransaction;
-      expect(payload.environment.online).toBe("false");
+      expect(payload.environment.offline).toBe("true");
     });
 
-    it("says that the browser was online when the error occurred", () => {
+    it("sends no offline value when the browser was online", () => {
       setOnLine(true);
       initErrors({ enabled: true, sampleRate: 1.0 }, []);
       fireError("boom");
 
       const payload = sendErrorMock.mock.calls[0][0] as FrontendTransaction;
-      expect(payload.environment.online).toBe("true");
+      expect(payload.environment).toEqual({ url: location.href });
     });
   });
 

@@ -165,7 +165,7 @@ by application code after a 500 remains a separate JavaScript error.
 
 **URL privacy.** The error payload's `environment.url` is scrubbed through `privacy.queryParamsAllowlist`, identically to every other captured URL — raw query params and OAuth fragments never ride along.
 
-**Online state.** The error payload's `environment.online` is `"true"` or `"false"`. The value comes from `navigator.onLine` at the moment of the error.
+**Offline state.** The error payload has `environment.offline: "true"` when `navigator.onLine` is `false` at the moment of the error. An error from an online browser does not have the key.
 
 **Error grouping (`action`).** Errors group server-side by `action`, which is the `setRouteTemplate()` template (e.g. `/users/:id`) when set, otherwise the raw `location.pathname`. Declaring a template keeps ID-heavy routes from fragmenting into one error group per id — the same route key vitals attribution uses.
 

@@ -3,4 +3,4 @@ bump: patch
 type: add
 ---
 
-Send the online state of the browser with each error, as `environment.online`.
+Send `environment.offline` with an error that occurs while the browser is offline.

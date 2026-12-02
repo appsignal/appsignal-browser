@@ -398,7 +398,7 @@ function toFrontendTransaction(error: BrowserError, trace?: ErrorTrace): Fronten
     // The full href can contain a token or an OAuth fragment.
     environment: {
       url: scrubPageUrl(location.href, allowlist),
-      online: String(navigator.onLine),
+      ...(navigator.onLine === false ? { offline: "true" } : {}),
     },
     user_agent: navigator.userAgent,
   };
