@@ -30,7 +30,7 @@ function errorPayload(message = "Test error"): FrontendTransaction {
       tab_id: mockSession.tab_id,
       anonymous_id: mockSession.anonymous_id,
     },
-    environment: { url: "http://localhost/test" },
+    environment: { url: "http://localhost/test", online: "true" },
     user_agent: "test",
   };
 }

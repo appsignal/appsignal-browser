@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   initErrors,
   destroyErrors,
@@ -481,6 +481,36 @@ describe("errors", () => {
 
       const payload = sendErrorMock.mock.calls[0][0] as FrontendTransaction;
       expect(payload.environment.url).toBe("https://app.example.com/checkout");
+    });
+  });
+
+  describe("environment.online", () => {
+    let restoreOnLine = (): void => {};
+    const setOnLine = (isOnline: boolean): void => {
+      const spy = vi.spyOn(navigator, "onLine", "get").mockReturnValue(isOnline);
+      restoreOnLine = () => spy.mockRestore();
+    };
+
+    afterEach(() => {
+      restoreOnLine();
+    });
+
+    it("says that the browser was offline when the error occurred", () => {
+      setOnLine(false);
+      initErrors({ enabled: true, sampleRate: 1.0 }, []);
+      fireError("boom");
+
+      const payload = sendErrorMock.mock.calls[0][0] as FrontendTransaction;
+      expect(payload.environment.online).toBe("false");
+    });
+
+    it("says that the browser was online when the error occurred", () => {
+      setOnLine(true);
+      initErrors({ enabled: true, sampleRate: 1.0 }, []);
+      fireError("boom");
+
+      const payload = sendErrorMock.mock.calls[0][0] as FrontendTransaction;
+      expect(payload.environment.online).toBe("true");
     });
   });
 

@@ -295,6 +295,9 @@ export interface FrontendTransaction extends Partial<ErrorTrace> {
   tags: ErrorTags;
   environment: {
     url: string;
+    /** `navigator.onLine` at the moment of the error, as `"true"` or `"false"`.
+     * The processor reads each environment value as a string. */
+    online: string;
   };
   user_agent: string;
 }
