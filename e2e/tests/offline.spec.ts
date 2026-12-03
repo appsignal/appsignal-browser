@@ -52,4 +52,12 @@ test("events queued while offline drain when the browser comes back online", asy
     message: "manual breadcrumb",
     data: { from: "e2e" },
   });
+
+  const offline = await pollFor(request, (items) =>
+    ingestEvents(items)
+      .flatMap((e) => (e.breadcrumbs as Array<Record<string, unknown>>) ?? [])
+      .find((b) => b.category === "connectivity" && b.message === "Browser went offline"),
+  );
+
+  expect(offline).toMatchObject({ data: { state: "offline" } });
 });
