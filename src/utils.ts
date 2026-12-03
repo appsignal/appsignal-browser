@@ -101,26 +101,18 @@ export function pruneForJson(value: unknown): unknown {
 
 interface NodeBudget { left: number }
 
-/** The marker for a node, a window or a React fiber, which hold what the page
- * shows, what the visitor typed and the full page URL. By shape, not
- * `instanceof`: that is false for an object of another frame. */
-function pageObjectMarker(object: object): string | null {
-  try {
-    const candidate = object as {
-      nodeType?: unknown; nodeName?: unknown; cloneNode?: unknown; window?: unknown; tag?: unknown;
-    };
-    if (candidate.window === object) return "[Window]";
-    if (typeof candidate.tag === "number" && "stateNode" in object && "memoizedProps" in object) {
-      return "[ReactFiber]";
-    }
-    const isNode =
-      typeof candidate.nodeType === "number" &&
-      typeof candidate.nodeName === "string" &&
-      typeof candidate.cloneNode === "function";
-    return isNode ? "[Node]" : null;
-  } catch {
-    return null;
-  }
+/** A plain object is data. Any other object belongs to the page or to a
+ * framework: a node holds what the visitor typed, a window holds the page URL
+ * and a React fiber holds props. By the prototype chain, not by a comparison
+ * with `Object.prototype`: that fails for an object of another frame. */
+function isPlainObject(object: object): boolean {
+  const prototype = Object.getPrototypeOf(object);
+  return prototype === null || Object.getPrototypeOf(prototype) === null;
+}
+
+function classMarker(object: object): string {
+  const name = (object as { constructor?: { name?: unknown } }).constructor?.name;
+  return `[${typeof name === "string" && name ? name : "Object"}]`;
 }
 
 /** Half of an emoji, left by a cut, serializes to an escape that a strict JSON
@@ -151,11 +143,6 @@ function copyValue(value: unknown, depth: number, ancestors: object[], budget: N
 
   ancestors.push(object);
   try {
-    // React keeps the value of an input in the own properties of its node. A
-    // React event points at the window through `view`, and before React 17 at
-    // the fiber of its target, which holds the props.
-    const marker = pageObjectMarker(object);
-    if (marker) return marker;
     if (depth >= MAX_JSON_DEPTH) return Array.isArray(object) ? "[Array]" : "[Object]";
 
     // `JSON.stringify` asks for `toJSON` first, so honour it: a Date, a Luxon
@@ -172,6 +159,8 @@ function copyValue(value: unknown, depth: number, ancestors: object[], budget: N
         .slice(0, MAX_JSON_ENTRIES)
         .map((entry) => copyValue(entry, depth + 1, ancestors, budget));
     }
+
+    if (!isPlainObject(object)) return classMarker(object);
 
     const copy: Record<string, unknown> = {};
     let entries = 0;
