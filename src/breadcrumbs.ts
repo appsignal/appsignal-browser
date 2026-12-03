@@ -1072,11 +1072,12 @@ function getScrollPercent(target?: EventTarget | null): number {
 
 function flushScrollDepth(): void {
   if (config.scrollDepth && maxScrollPercent > 0 && lastScrollUrl) {
+    const url = scrubUrl(lastScrollUrl, queryParamsAllowlist);
     addBreadcrumb({
       timestamp: Date.now(),
       category: "scroll_depth",
-      message: `${maxScrollPercent}% of ${lastScrollUrl}`,
-      data: { percent: maxScrollPercent, url: lastScrollUrl },
+      message: `${maxScrollPercent}% of ${url}`,
+      data: { percent: maxScrollPercent, url },
     });
   }
   maxScrollPercent = 0;

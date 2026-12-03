@@ -809,6 +809,46 @@ describe("breadcrumbs", () => {
       });
       vi.useRealTimers();
     });
+
+    describe("with query params in the page URL", () => {
+      const originalUrl = location.href;
+
+      afterEach(() => {
+        Object.defineProperty(document, "visibilityState", {
+          value: "visible",
+          writable: true,
+          configurable: true,
+        });
+        vi.useRealTimers();
+        history.replaceState(null, "", originalUrl);
+      });
+
+      it("keeps only allowlisted query params in the scroll depth URL", () => {
+        vi.useFakeTimers();
+        history.replaceState(null, "", "/pricing?token=secret&utm_source=mail");
+        initBreadcrumbs(
+          { ...defaultBreadcrumbConfig, scrollDepth: true },
+          ["http://localhost/ingest/browser"],
+          ["utm_*"],
+        );
+        clearBreadcrumbs();
+
+        document.body.dispatchEvent(new Event("scroll", { bubbles: false }));
+        vi.advanceTimersByTime(250);
+        Object.defineProperty(document, "visibilityState", {
+          value: "hidden",
+          writable: true,
+          configurable: true,
+        });
+        document.dispatchEvent(new Event("visibilitychange"));
+
+        const scrollDepths = getSnapshot().filter((b) => b.category === "scroll_depth");
+        const scrubbedUrl = `${location.origin}/pricing?utm_source=mail`;
+        expect(scrollDepths.map((b) => [b.message, b.data?.url])).toEqual([
+          [`100% of ${scrubbedUrl}`, scrubbedUrl],
+        ]);
+      });
+    });
   });
 
   describe("visibility breadcrumbs", () => {
