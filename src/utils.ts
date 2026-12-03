@@ -93,7 +93,8 @@ const MAX_JSON_NODES = 1000;
  * `sendError`, where the throw reaches the caller of `captureError`.
  *
  * Pruning at capture keeps the rest of the payload, and releases the host's
- * object graph. The caps bound the copy, because one controller reaches most
+ * object graph. The copy walks plain objects and arrays only; see
+ * `isPlainObject`. The caps bound the copy, because one controller reaches most
  * of the application through its own properties. */
 export function pruneForJson(value: unknown): unknown {
   return copyValue(value, 0, [], { left: MAX_JSON_NODES });
@@ -119,7 +120,11 @@ function classMarker(object: object): string {
  * parser refuses, and the server then loses the whole payload. */
 function wellFormed(text: string): string {
   const candidate = text as string & { toWellFormed?: () => string };
-  return typeof candidate.toWellFormed === "function" ? candidate.toWellFormed() : text;
+  if (typeof candidate.toWellFormed === "function") return candidate.toWellFormed();
+  // A full pair matches first and stays. What is left is half of one.
+  return text.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF]/g, (match) =>
+    match.length === 2 ? match : "\uFFFD",
+  );
 }
 
 function copyValue(value: unknown, depth: number, ancestors: object[], budget: NodeBudget): unknown {
@@ -160,7 +165,11 @@ function copyValue(value: unknown, depth: number, ancestors: object[], budget: N
         .map((entry) => copyValue(entry, depth + 1, ancestors, budget));
     }
 
-    if (!isPlainObject(object)) return classMarker(object);
+    if (!isPlainObject(object)) {
+      // An error in host data is there for its text, which is not enumerable.
+      const error = errorLike(object);
+      return error ? { name: error.name, message: wellFormed(error.message) } : classMarker(object);
+    }
 
     const copy: Record<string, unknown> = {};
     let entries = 0;
@@ -176,7 +185,7 @@ function copyValue(value: unknown, depth: number, ancestors: object[], budget: N
       }
       const safe = copyValue(entry, depth + 1, ancestors, budget);
       if (safe === undefined) continue;
-      copy[key] = safe;
+      copy[wellFormed(key)] = safe;
       entries++;
     }
     return copy;
@@ -217,6 +226,7 @@ export function isOwnLogLine(): boolean {
 /** The SDK's own failures go to the console under one prefix, so a host can
  * recognise and filter them. One place to change the channel. */
 export function logError(message: string, error?: unknown): void {
+  const wasWritingOwnLogLine = isWritingOwnLogLine;
   // Hosts commonly wrap console methods. Logging is itself part of a failure
   // path, so a missing console or a wrapper that throws must not reopen the
   // exception boundary we just closed.
@@ -230,7 +240,9 @@ export function logError(message: string, error?: unknown): void {
   } catch {
     /* best effort */
   } finally {
-    isWritingOwnLogLine = false;
+    // The value from before, not `false`: a host wrapper can make the SDK log
+    // a second line while it handles the first.
+    isWritingOwnLogLine = wasWritingOwnLogLine;
   }
 }
 

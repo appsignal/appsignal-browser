@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
-import { storage, resetStorageFallback, seededRandom, scrubPageUrl, scrubUrl, uuidv4, uuidv7, pruneForJson, pruneRecordForJson, logError, attemptCleanup } from "./utils.js";
+import { storage, resetStorageFallback, seededRandom, scrubPageUrl, scrubUrl, uuidv4, uuidv7, pruneForJson, pruneRecordForJson, logError, isOwnLogLine, attemptCleanup } from "./utils.js";
 
 describe("logError", () => {
   afterEach(() => {
@@ -634,11 +634,16 @@ describe("pruneForJson", () => {
     ["a search params", () => new URLSearchParams("token=secret")],
     ["a map", () => new Map([["token", "secret"]])],
     ["a set", () => new Set(["secret"])],
-    ["an error", () => new TypeError("secret")],
   ])("replaces %s with the name of its class", (_name, build) => {
     const pruned = pruneForJson({ value: build() }) as { value: unknown };
 
     expect(pruned.value).toMatch(/^\[\w+\]$/);
+  });
+
+  it("keeps the name and the message of an error", () => {
+    expect(pruneForJson({ cause: new TypeError("no network") })).toEqual({
+      cause: { name: "TypeError", message: "no network" },
+    });
   });
 
   it("keeps a plain object of another frame", () => {
@@ -663,6 +668,36 @@ describe("pruneForJson", () => {
     const cut = "Thanks, it works now 👍".slice(0, -1);
 
     expect(pruneForJson({ comment: cut })).toEqual({ comment: "Thanks, it works now \uFFFD" });
+  });
+
+  it("repairs half of an emoji in a browser without toWellFormed, and in a key", () => {
+    const prototype = String.prototype as { toWellFormed?: () => string };
+    const original = prototype.toWellFormed;
+    prototype.toWellFormed = undefined;
+    try {
+      const cut = "ok 👍".slice(0, -1);
+
+      expect(pruneForJson({ [cut]: `${cut} and 👍` })).toEqual({ "ok \uFFFD": "ok \uFFFD and 👍" });
+    } finally {
+      prototype.toWellFormed = original;
+    }
+  });
+
+  it("stays marked as its own log line when a host wrapper makes it log again", () => {
+    const seen: boolean[] = [];
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {
+      if (seen.length === 0) {
+        seen.push(isOwnLogLine());
+        logError("a second line from inside the wrapper");
+        seen.push(isOwnLogLine());
+      }
+    });
+
+    logError("the first line");
+
+    expect(seen).toEqual([true, true]);
+    expect(isOwnLogLine()).toBe(false);
+    consoleError.mockRestore();
   });
 
   it("gives an empty record for a function", () => {

@@ -101,6 +101,10 @@ const SUPPRESSION_HOLD_MS = Math.max(RATE_LIMIT_WINDOW_MS, DEDUPE_WINDOW_MS);
  * carries it. A hidden tab sends the whole error with `sendBeacon`, which takes
  * 64 KB, so half of that leaves room for the stack and the breadcrumbs. */
 const MAX_CONTEXT_BYTES = 32 * 1024;
+
+/** A broken hook fails for each error. One line tells the host, and a host
+ * that reports its console lines gets nothing more to report. */
+let hasLoggedHookFailure = false;
 const CONTEXT_TOO_LARGE = `[Truncated: over ${MAX_CONTEXT_BYTES / 1024} KB]`;
 
 function rateLimited(now: number): boolean {
@@ -185,6 +189,7 @@ export function destroyErrors(): void {
   errorListeners.length = 0;
   reportedRequestErrors = new WeakSet();
   suppressedRequestErrors = new WeakMap();
+  hasLoggedHookFailure = false;
 }
 
 /** Report an error through the full pipeline. Used by captureError for framework plugins. */
@@ -194,7 +199,7 @@ export function reportError(
 ): void {
   if (alreadyReported(error)) return;
   // A host that reports each console.error line would report the SDK's own
-  // line here, and a hook that throws would then log and report without end.
+  // line here.
   if (isOwnLogLine()) return;
   handleError(
     error.message,
@@ -322,7 +327,10 @@ function handleError(
       // A bug in host code must not lose the error. The hook is where the host
       // redacts, and what it meant to remove is unknown now, so the context
       // stays behind.
-      logError("beforeError threw; the error goes out without its context", error);
+      if (!hasLoggedHookFailure) {
+        hasLoggedHookFailure = true;
+        logError("beforeError threw; errors go out without their context", error);
+      }
       hookResult = { ...incoming, context: undefined };
     }
   }

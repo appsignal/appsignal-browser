@@ -885,6 +885,21 @@ describe("errors", () => {
     consoleError.mockRestore();
   });
 
+  it("logs the failure of the hook once", () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    initErrors({ enabled: true, sampleRate: 1.0 }, [], undefined, () => {
+      throw new Error("hook is broken");
+    });
+
+    reportError(new Error("first failure in a broken hook"));
+    reportError(new Error("second failure in a broken hook"));
+    reportError(new Error("third failure in a broken hook"));
+
+    expect(sendErrorMock).toHaveBeenCalledTimes(3);
+    expect(consoleError).toHaveBeenCalledTimes(1);
+    consoleError.mockRestore();
+  });
+
   it("reports the error when beforeError throws", () => {
     // A bug in host code must not swallow the error, and must not surface in
     // whoever called captureError.
