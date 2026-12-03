@@ -549,6 +549,23 @@ describe("SDK integration", () => {
     expect(crumb.metadata.controller).toEqual({ identifier: "dropdown", self: "[Circular]" });
   });
 
+  it("sends nothing of the context when beforeError throws an error that quotes it", () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    init({
+      key: "test-key",
+      beforeError: (event) => {
+        throw new Error(`bad context ${JSON.stringify(event.context)}`);
+      },
+    });
+
+    captureError(new Error("checkout failed"), { cardNumber: "4111-SECRET" });
+
+    const errorPayloads = sentPayloads.filter(p => p.url.includes("/errors"));
+    expect(errorPayloads).toHaveLength(1);
+    expect(errorPayloads[0].body).not.toContain("4111-SECRET");
+    consoleError.mockRestore();
+  });
+
   it("sends the context of captureError as the params of the error", () => {
     init({ key: "test-key" });
 

@@ -191,6 +191,8 @@ export function pruneRecordForJson(value: Record<string, unknown>): Record<strin
 
 /** The SDK's own failures go to the console under one prefix, so a host can
  * recognise and filter them. One place to change the channel. */
+export const LOG_PREFIX = "[appsignal] ";
+
 export function logError(message: string, error?: unknown): void {
   // Hosts commonly wrap console methods. Logging is itself part of a failure
   // path, so a missing console or a wrapper that throws must not reopen the
@@ -198,7 +200,7 @@ export function logError(message: string, error?: unknown): void {
   try {
     const target = globalThis.console;
     const logger = target?.error;
-    if (typeof logger === "function") logger.call(target, `[appsignal] ${message}`, error);
+    if (typeof logger === "function") logger.call(target, `${LOG_PREFIX}${message}`, error);
   } catch { /* best effort */ }
 }
 

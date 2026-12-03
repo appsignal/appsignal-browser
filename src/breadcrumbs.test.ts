@@ -12,7 +12,7 @@ import {
 } from "./breadcrumbs.js";
 import { initNetworkHook, destroyNetworkHook } from "./network-hook.js";
 import { traceIdForRequest } from "./tracing.js";
-import { timeOrigin } from "./utils.js";
+import { timeOrigin, logError } from "./utils.js";
 import type { ResolvedConfig } from "./types.js";
 
 vi.mock("./errors.js", () => ({
@@ -666,6 +666,21 @@ describe("breadcrumbs", () => {
       expect(consoleBreadcrumbs.length).toBeGreaterThanOrEqual(1);
       expect(consoleBreadcrumbs[0].message).toContain("test warning");
       expect(consoleBreadcrumbs[0].data?.level).toBe("warn");
+    });
+
+    it("keeps a log line of the SDK out of the breadcrumbs", () => {
+      initBreadcrumbs(
+        { ...defaultBreadcrumbConfig, console: true },
+        ["http://localhost/ingest/browser"],
+      );
+
+      logError("beforeError threw", new Error("bad context 4111"));
+      console.error("the page failed");
+
+      const messages = getSnapshot()
+        .filter((b) => b.category === "console")
+        .map((b) => b.message);
+      expect(messages).toEqual(["the page failed"]);
     });
 
     it("records console.error", () => {

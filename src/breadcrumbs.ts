@@ -3,7 +3,7 @@ import { RingBuffer } from "./ring-buffer.js";
 import { touchActivity } from "./session.js";
 import { getLastErrorTimestamp } from "./errors.js";
 import { traceIdForRequest } from "./tracing.js";
-import { safeUrl, globMatch, scrubUrl, timeOrigin, errorLike, pruneRecordForJson, applyHook, attemptCleanup } from "./utils.js";
+import { safeUrl, globMatch, scrubUrl, timeOrigin, errorLike, pruneRecordForJson, applyHook, attemptCleanup, LOG_PREFIX } from "./utils.js";
 import { onAfterRequest, type RequestResult } from "./network-hook.js";
 import { onVisibilityChange, onPageHide, onConnectivityChange } from "./lifecycle.js";
 
@@ -930,7 +930,10 @@ function initConsole(): void {
   };
 
   console.error = function (...args: unknown[]) {
-    if (config.console) {
+    // A line of the SDK reports its own failure, and can quote host data: the
+    // text of an exception from a host hook. It is not what the page logged.
+    const isOwnLog = typeof args[0] === "string" && args[0].startsWith(LOG_PREFIX);
+    if (config.console && !isOwnLog) {
       try {
         addBreadcrumb({
           timestamp: Date.now(),
