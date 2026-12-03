@@ -82,7 +82,8 @@ export interface PrivacyConfig {
    *
    * Fragments are scrubbed by the same allowlist *only when they look like
    * a query string* (`#k=v&k=v`); hash routes (`#/route`) and opaque
-   * anchors (`#section-1`) are preserved.
+   * anchors (`#section-1`) are preserved. A `#route?k=v` fragment keeps its
+   * route, and the allowlist applies to its query.
    *
    * Applied to:
    *  - network breadcrumb URLs and automatic request-error URLs

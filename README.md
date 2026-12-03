@@ -255,7 +255,7 @@ https://example.com/dashboard?utm_source=email&token=abc
   → https://example.com/dashboard?utm_source=email
 
 https://example.com/checkout#/payment
-  → unchanged — hash routes and plain anchors are kept verbatim
+  → unchanged — `#/` and `#!/` hash routes and plain anchors are kept verbatim
 
 https://example.com/callback#access_token=ey…&token_type=bearer
   → https://example.com/callback
