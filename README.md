@@ -164,7 +164,7 @@ by application code after a 500 remains a separate JavaScript error.
 
 **Non-`Error` rejections.** A rejection carrying anything error-shaped — a `name` and `message`, stack or not — keeps both, so a `DOMException` from an aborted fetch reports as `AbortError` rather than losing its identity. Everything else is JSON-stringified so the detail survives in `message` (`reject({ code: 500 })` stays readable), falling back to the value's own string form and then its class name. Primitives use `String()`.
 
-**Error context.** The second argument of `captureError(error, context)` goes to AppSignal as the `params` of the error. `beforeError` receives it as `context` and can change or remove it. The hook gets your own object and not a copy, so return a new `context` when you remove a value. An empty context sends no `params`.
+**Error context.** The second argument of `captureError(error, context)` goes to AppSignal as the `params` of the error. `beforeError` receives it as `context` and can change or remove it. The hook gets your own object and not a copy, so return a new `context` when you remove a value. An empty context sends no `params`. When `beforeError` throws, the SDK sends the error without its context and logs the failure of the hook.
 
 The SDK sends a copy of the context. The copy keeps objects 4 levels deep, with the context as the first level. It keeps 50 entries in each object or array, and 1000 values in total. A deeper object becomes `[Object]` or `[Array]`, a value after the 1000th becomes `[Truncated]`, and a DOM node becomes `[Node]`. The copy does not shorten a string. When the copy is over 32 KB, the SDK sends `{ "value": "[Truncated]" }` in its place, so that a large context cannot hold back the error. A hidden tab sends the whole error with `sendBeacon`, which takes 64 KB at most.
 
@@ -305,7 +305,7 @@ Other defaults that round out the privacy posture:
 - **HTTP bodies (request and response) are never captured.** No config exposes them.
 - Console messages truncated at 200 chars.
 - No cookies read or written. The SDK keeps a small set of `appsignal_*` keys in `localStorage` / `sessionStorage` for its own bookkeeping; none of them is a user identifier.
-- The `context` of `captureError` goes out with the error. The SDK does not scrub it, so remove in `beforeError` what must not leave the browser.
+- The `context` of `captureError` goes out with the error. The SDK does not scrub it, so remove in `beforeError` what must not leave the browser. When that hook throws, the context stays in the browser.
 
 **Filtering hooks.** Two early-pipeline callbacks, both run before any buffering:
 

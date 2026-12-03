@@ -221,7 +221,7 @@ export function attemptCleanup(name: string, fn: () => void): boolean {
 
 /** Run a host hook. A null return drops the value. A throwing hook is a bug in
  * host code, and must break neither the SDK nor the call it came from, so a
- * throw is a passthrough. Shared by beforeError and beforeBreadcrumb. */
+ * throw is a passthrough. Used for beforeBreadcrumb. */
 export function applyHook<T>(hook: ((value: T) => T | null) | undefined, value: T): T | null {
   // Hot path: every network request, click and console call reaches this.
   // Skip the call entirely when no hook is configured.

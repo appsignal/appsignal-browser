@@ -105,6 +105,18 @@ describe("request failure traces", () => {
     expect(reports).toHaveLength(0);
   });
 
+  it("sends a failed request without its details when beforeError throws", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    init(config({ beforeError: () => { throw new Error("hook is broken"); } }));
+
+    await fetch("http://localhost/api/orders");
+
+    expect(reports).toHaveLength(1);
+    expect(reports[0]).not.toHaveProperty("params");
+    expectIdentity(reports[0]);
+    consoleError.mockRestore();
+  });
+
   it("lets beforeError redact request metadata even with network breadcrumbs disabled", async () => {
     init(config({ breadcrumbs: { network: false }, beforeError: error => {
       expect(error.error_class).toBe("HTTPError");

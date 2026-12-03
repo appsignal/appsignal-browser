@@ -868,6 +868,22 @@ describe("errors", () => {
     expect(seen[0]).toBe(controller);
   });
 
+  it("sends the error without its context when beforeError throws", () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    initErrors({ enabled: true, sampleRate: 1.0 }, [], undefined, () => {
+      throw new Error("hook is broken");
+    });
+
+    reportError(new Error("checkout failed in a broken hook"), { cardNumber: "4111" });
+
+    const payload = sendErrorMock.mock.calls[0][0] as FrontendTransaction;
+    expect(payload.error.message).toBe("checkout failed in a broken hook");
+    expect(payload).not.toHaveProperty("params");
+    expect(consoleError).toHaveBeenCalledTimes(1);
+    expect(consoleError.mock.calls[0][0]).toContain("beforeError threw");
+    consoleError.mockRestore();
+  });
+
   it("reports the error when beforeError throws", () => {
     // A bug in host code must not swallow the error, and must not surface in
     // whoever called captureError.

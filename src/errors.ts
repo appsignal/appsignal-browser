@@ -13,7 +13,7 @@ import { addBreadcrumb, getErrorBreadcrumbs } from "./breadcrumbs.js";
 import { byteSize, sendError } from "./transport.js";
 import { currentRoute } from "./vitals.js";
 import type { RequestResult } from "./network-hook.js";
-import { scrubPageUrl, scrubUrl, safeUrl, globMatch, errorLike, pruneRecordForJson, applyHook, logError, attemptCleanup } from "./utils.js";
+import { scrubPageUrl, scrubUrl, safeUrl, globMatch, errorLike, pruneRecordForJson, logError, attemptCleanup } from "./utils.js";
 
 // Subscribers fired after an error has cleared every gate (sample_rate,
 // beforeError, dedupe) and been handed to transport. Other modules
@@ -311,7 +311,18 @@ function handleError(
     context,
   };
   // A null return drops the error: no breadcrumb, no dedupe slot, no send.
-  const hookResult = applyHook(beforeErrorHook, incoming);
+  let hookResult: IncomingError | null = incoming;
+  if (beforeErrorHook) {
+    try {
+      hookResult = beforeErrorHook(incoming);
+    } catch (error) {
+      // A bug in host code must not lose the error. The hook is where the host
+      // redacts, and what it meant to remove is unknown now, so the context,
+      // which is host data, stays behind.
+      logError("beforeError threw; the error goes out without its context", error);
+      hookResult = { ...incoming, context: undefined };
+    }
+  }
 
   // beforeError is sync only. A Promise return would otherwise pass the
   // truthy check and the SDK would proceed treating the Promise as fields —
