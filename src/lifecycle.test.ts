@@ -148,4 +148,26 @@ describe("lifecycle teardown that the browser refuses", () => {
     onVisibilityChange(() => {});
     expect(docAdd.mock.calls.filter(([type]) => type === "visibilitychange")).toHaveLength(1);
   });
+
+  it("does not attach a second online listener after a refused detach", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    onConnectivityChange(() => {});
+    const removeListener = window.removeEventListener.bind(window);
+    let isRefused = true;
+    vi.spyOn(window, "removeEventListener").mockImplementation(
+      (type: string, listener: EventListenerOrEventListenerObject) => {
+        if (type === "online" && isRefused) {
+          isRefused = false;
+          throw new Error("foreign listener cleanup failed");
+        }
+        removeListener(type, listener);
+      },
+    );
+    const winAdd = vi.spyOn(window, "addEventListener");
+
+    destroyLifecycle();
+    onConnectivityChange(() => {});
+
+    expect(winAdd.mock.calls.filter(([type]) => type === "online")).toHaveLength(0);
+  });
 });
