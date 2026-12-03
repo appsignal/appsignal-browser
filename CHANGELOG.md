@@ -1,5 +1,21 @@
 # AppSignal for Browsers Changelog
 
+## 1.0.0-beta.10
+
+_Published on 2026-12-03._
+
+### Added
+
+- Add a `connectivity` breadcrumb. The SDK records it each time the browser goes offline or online, so the breadcrumbs of an error show a lost connection. (patch [ebf58c1](https://github.com/appsignal/appsignal-browser/commit/ebf58c15f1e0b8983ddc51e1a79db65017863855))
+- Mark an error that occurs while the browser is offline. The error payload then has `environment.offline` set to `"true"`. An error from an online browser does not have this key. (patch [ebf58c1](https://github.com/appsignal/appsignal-browser/commit/ebf58c15f1e0b8983ddc51e1a79db65017863855))
+
+### Fixed
+
+- Do not record the network breadcrumb for the initial document load when `breadcrumbs.network` is `false`. The option stopped all other network breadcrumbs, but this one was still recorded. (patch [ebf58c1](https://github.com/appsignal/appsignal-browser/commit/ebf58c15f1e0b8983ddc51e1a79db65017863855))
+- Apply `privacy.queryParamsAllowlist` and `privacy.networkBlocklist` to the network breadcrumb for the initial document load. This breadcrumb kept all query params of the page URL, and the blocklist did not stop it. (patch [ebf58c1](https://github.com/appsignal/appsignal-browser/commit/ebf58c15f1e0b8983ddc51e1a79db65017863855))
+- Apply `privacy.queryParamsAllowlist` to more URL fragments. The SDK kept a fragment whole when it could not read it back unchanged as a query string, so `#access_token=...&scope=email%20profile` went out with its token. A route with a query, such as `#inbox?tab=a`, keeps the route, and the allowlist now applies to its query. A route that starts with `#/` or `#!/` still keeps its full query. (patch [ebf58c1](https://github.com/appsignal/appsignal-browser/commit/ebf58c15f1e0b8983ddc51e1a79db65017863855))
+- Apply `privacy.queryParamsAllowlist` to the URL in the scroll depth breadcrumb. This breadcrumb kept all query params of the page URL. The SDK sends it only when `session.enabled` is `true`. (patch [ebf58c1](https://github.com/appsignal/appsignal-browser/commit/ebf58c15f1e0b8983ddc51e1a79db65017863855))
+
 ## 1.0.0-beta.9
 
 _Published on 2026-10-23._
