@@ -3,4 +3,4 @@ bump: patch
 type: fix
 ---
 
-Scrub the URL of the scroll depth breadcrumb with `privacy.queryParamsAllowlist`.
+Apply `privacy.queryParamsAllowlist` to the URL in the scroll depth breadcrumb. This breadcrumb kept all query params of the page URL. The SDK sends it only when `session.enabled` is `true`.

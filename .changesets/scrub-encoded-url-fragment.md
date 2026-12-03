@@ -3,4 +3,4 @@ bump: patch
 type: fix
 ---
 
-Scrub a URL fragment with query params also when one of its values is percent-encoded. A fragment such as `#access_token=...&scope=email%20profile` kept its `access_token`. A `#/` or `#!/` route keeps its query as before.
+Apply `privacy.queryParamsAllowlist` to more URL fragments. A fragment with a percent-encoded value, such as `#access_token=...&scope=email%20profile`, kept all its params. A route with a query, such as `#inbox?tab=a`, keeps the route, and the allowlist now applies to its query. A route that starts with `#/` or `#!/` still keeps its full query.

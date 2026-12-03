@@ -3,4 +3,4 @@ bump: patch
 type: add
 ---
 
-Send `environment.offline` with an error that occurs while the browser is offline.
+Mark an error that occurs while the browser is offline. The error payload then has `environment.offline` set to `"true"`. An error from an online browser does not have this key.
