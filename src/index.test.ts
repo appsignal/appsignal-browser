@@ -583,6 +583,21 @@ describe("SDK integration", () => {
     expect(errorPayloads.map(p => JSON.parse(p.body).error.message)).toEqual(["checkout failed"]);
   });
 
+  it("sends no half emoji when a console line is cut inside one", () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    init({ key: "test-key" });
+
+    // The SDK cuts a console line at 200 characters, between the two halves.
+    console.error(`${"x".repeat(199)}👍`);
+    captureError(new Error("later failure"));
+
+    const errorPayloads = sentPayloads.filter(p => p.url.includes("/errors"));
+    expect(errorPayloads).toHaveLength(1);
+    expect(errorPayloads[0].body).toContain("x".repeat(199));
+    expect(errorPayloads[0].body).not.toMatch(/\\ud[89a-f][0-9a-f]{2}/i);
+    consoleError.mockRestore();
+  });
+
   it("sends the context of captureError as the params of the error", () => {
     init({ key: "test-key" });
 

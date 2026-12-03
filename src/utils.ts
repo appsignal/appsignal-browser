@@ -118,7 +118,7 @@ function classMarker(object: object): string {
 
 /** Half of an emoji, left by a cut, serializes to an escape that a strict JSON
  * parser refuses, and the server then loses the whole payload. */
-function wellFormed(text: string): string {
+export function wellFormed(text: string): string {
   const candidate = text as string & { toWellFormed?: () => string };
   if (typeof candidate.toWellFormed === "function") return candidate.toWellFormed();
   // A full pair matches first and stays. What is left is half of one.

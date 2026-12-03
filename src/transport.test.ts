@@ -173,6 +173,36 @@ describe("transport", () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
+  it("repairs half of an emoji in each string of an error", () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response());
+    const payload = errorPayload("the message 👍".slice(0, -1));
+    payload.breadcrumbs = [
+      { timestamp: 1, category: "click", action: "button", message: "a label 👍".slice(0, -1), metadata: {} },
+    ];
+
+    sendError(payload);
+
+    const body = fetchSpy.mock.calls[0][1]?.body as string;
+    // JSON.stringify writes an escape for half of a pair only.
+    expect(body).not.toMatch(/\\ud[89a-f][0-9a-f]{2}/i);
+    expect(JSON.parse(body).error.message).toBe("the message \uFFFD");
+    expect(JSON.parse(body).breadcrumbs[0].message).toBe("a label \uFFFD");
+  });
+
+  it("repairs half of an emoji in an events payload", () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response());
+
+    sendEvents({
+      type: "events",
+      session: mockSession,
+      breadcrumbs: [{ timestamp: 1, category: "click", message: "a label 👍".slice(0, -1) }],
+      vitals: [],
+    });
+
+    const body = fetchSpy.mock.calls[0][1]?.body as string;
+    expect(body).not.toMatch(/\\ud[89a-f][0-9a-f]{2}/i);
+  });
+
   it("keeps the queue when the browser goes offline", () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response());
     (navigator as unknown as { sendBeacon: unknown }).sendBeacon = vi.fn();
