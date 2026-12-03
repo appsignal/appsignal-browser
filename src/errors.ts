@@ -13,7 +13,7 @@ import { addBreadcrumb, getErrorBreadcrumbs } from "./breadcrumbs.js";
 import { byteSize, sendError } from "./transport.js";
 import { currentRoute } from "./vitals.js";
 import type { RequestResult } from "./network-hook.js";
-import { scrubPageUrl, scrubUrl, safeUrl, globMatch, errorLike, pruneRecordForJson, logError, attemptCleanup } from "./utils.js";
+import { scrubPageUrl, scrubUrl, safeUrl, globMatch, errorLike, pruneRecordForJson, logError, isOwnLogLine, attemptCleanup } from "./utils.js";
 
 // Subscribers fired after an error has cleared every gate (sample_rate,
 // beforeError, dedupe) and been handed to transport. Other modules
@@ -193,6 +193,9 @@ export function reportError(
   context?: Record<string, unknown>,
 ): void {
   if (alreadyReported(error)) return;
+  // A host that reports each console.error line would report the SDK's own
+  // line here, and a hook that throws would then log and report without end.
+  if (isOwnLogLine()) return;
   handleError(
     error.message,
     undefined,

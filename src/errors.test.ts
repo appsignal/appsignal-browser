@@ -785,20 +785,21 @@ describe("errors", () => {
   it("sends the error with a marker in place of a context over 32 KB", () => {
     initErrors({ enabled: true, sampleRate: 1.0 }, []);
 
-    reportError(new Error("checkout failed with a large context"), { response: "x".repeat(40_000) });
+    // `{"r":"…"}` is 8 bytes plus the string, so this is one byte over 32 KB.
+    reportError(new Error("checkout failed with a large context"), { r: "x".repeat(32_761) });
 
     const payload = sendErrorMock.mock.calls[0][0] as FrontendTransaction;
     expect(payload.error.message).toBe("checkout failed with a large context");
     expect(payload.params).toEqual({ value: "[Truncated: over 32 KB]" });
   });
 
-  it("keeps a context under 32 KB", () => {
+  it("keeps a context of exactly 32 KB", () => {
     initErrors({ enabled: true, sampleRate: 1.0 }, []);
 
-    reportError(new Error("checkout failed with a medium context"), { response: "x".repeat(30_000) });
+    reportError(new Error("checkout failed with a medium context"), { r: "x".repeat(32_760) });
 
     const payload = sendErrorMock.mock.calls[0][0] as FrontendTransaction;
-    expect(payload.params).toEqual({ response: "x".repeat(30_000) });
+    expect(payload.params).toEqual({ r: "x".repeat(32_760) });
   });
 
   it("measures the context in bytes, not in characters", () => {

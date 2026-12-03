@@ -23,7 +23,8 @@ export interface BrowserConfig {
    * Mutate fields to filter or redact (message, stack, etc.). Receives an
    * `IncomingError`, *not* the full payload: breadcrumbs and session are
    * attached later. Use `beforeBreadcrumb` to filter or redact those. Sync
-   * only — Promise returns are detected, logged, and the error dropped. */
+   * only — Promise returns are detected, logged, and the error dropped. When
+   * the hook throws, the SDK sends the error without its `context`. */
   beforeError?: (event: IncomingError) => IncomingError | null;
   /** Inspect or modify each breadcrumb at the moment it's pushed into the
    * ring buffer, before any flush. Fires for every breadcrumb the SDK

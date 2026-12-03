@@ -620,6 +620,27 @@ describe("pruneForJson", () => {
     frame.remove();
   });
 
+  it("replaces a React fiber with a marker", () => {
+    // Before React 17 an event holds the fiber of its target, and the fiber
+    // holds the props, with the value of the input.
+    const fiber = { tag: 5, stateNode: null, memoizedProps: { value: "typed-secret" } };
+
+    expect(pruneForJson({ type: "keydown", _targetInst: fiber })).toEqual({
+      type: "keydown",
+      _targetInst: "[ReactFiber]",
+    });
+  });
+
+  it("keeps a host object that has a numeric tag and is not a fiber", () => {
+    expect(pruneForJson({ tag: 5, name: "release" })).toEqual({ tag: 5, name: "release" });
+  });
+
+  it("repairs a string that ends in half of an emoji", () => {
+    const cut = "Thanks, it works now 👍".slice(0, -1);
+
+    expect(pruneForJson({ comment: cut })).toEqual({ comment: "Thanks, it works now \uFFFD" });
+  });
+
   it("replaces a window with a marker", () => {
     // A React mouse event holds the window as `view`, and the window holds the
     // full page URL.

@@ -566,6 +566,23 @@ describe("SDK integration", () => {
     consoleError.mockRestore();
   });
 
+  it("does not report its own log line when the host reports each console.error", () => {
+    init({
+      key: "test-key",
+      beforeError: () => {
+        throw new Error("hook is broken");
+      },
+    });
+    const patched = console.error;
+    console.error = (...args: unknown[]) => captureError(new Error(String(args[0])));
+
+    captureError(new Error("checkout failed"));
+    console.error = patched;
+
+    const errorPayloads = sentPayloads.filter(p => p.url.includes("/errors"));
+    expect(errorPayloads.map(p => JSON.parse(p.body).error.message)).toEqual(["checkout failed"]);
+  });
+
   it("sends the context of captureError as the params of the error", () => {
     init({ key: "test-key" });
 

@@ -3,7 +3,7 @@ import { RingBuffer } from "./ring-buffer.js";
 import { touchActivity } from "./session.js";
 import { getLastErrorTimestamp } from "./errors.js";
 import { traceIdForRequest } from "./tracing.js";
-import { safeUrl, globMatch, scrubUrl, timeOrigin, errorLike, pruneRecordForJson, applyHook, attemptCleanup, LOG_PREFIX } from "./utils.js";
+import { safeUrl, globMatch, scrubUrl, timeOrigin, errorLike, pruneRecordForJson, applyHook, attemptCleanup, isOwnLogLine } from "./utils.js";
 import { onAfterRequest, type RequestResult } from "./network-hook.js";
 import { onVisibilityChange, onPageHide, onConnectivityChange } from "./lifecycle.js";
 
@@ -912,7 +912,7 @@ function initConsole(): void {
   origConsoleError = console.error.bind(console);
 
   console.warn = function (...args: unknown[]) {
-    if (config.console) {
+    if (config.console && !isOwnLogLine()) {
       // Never let breadcrumb capture throw out of the patched console method:
       // it would propagate into host code *and* skip the real console call
       // below. formatConsoleArgs already serialises defensively; this is
@@ -930,10 +930,7 @@ function initConsole(): void {
   };
 
   console.error = function (...args: unknown[]) {
-    // A line of the SDK reports its own failure, and can quote host data: the
-    // text of an exception from a host hook. It is not what the page logged.
-    const isOwnLog = typeof args[0] === "string" && args[0].startsWith(LOG_PREFIX);
-    if (config.console && !isOwnLog) {
+    if (config.console && !isOwnLogLine()) {
       try {
         addBreadcrumb({
           timestamp: Date.now(),

@@ -683,6 +683,34 @@ describe("breadcrumbs", () => {
       expect(messages).toEqual(["the page failed"]);
     });
 
+    it("keeps a log line of the SDK out when a later host wrapper changes its text", () => {
+      initBreadcrumbs(
+        { ...defaultBreadcrumbConfig, console: true },
+        ["http://localhost/ingest/browser"],
+      );
+      const patched = console.error;
+      console.error = (...args: unknown[]) => patched("[12:00:00]", ...args);
+
+      logError("beforeError threw", new Error("bad context 4111"));
+      console.error = patched;
+
+      expect(getSnapshot().filter((b) => b.category === "console")).toEqual([]);
+    });
+
+    it("records a host line that starts with the prefix of the SDK", () => {
+      initBreadcrumbs(
+        { ...defaultBreadcrumbConfig, console: true },
+        ["http://localhost/ingest/browser"],
+      );
+
+      console.error("[appsignal] a line of the host");
+
+      const messages = getSnapshot()
+        .filter((b) => b.category === "console")
+        .map((b) => b.message);
+      expect(messages).toEqual(["[appsignal] a line of the host"]);
+    });
+
     it("records console.error", () => {
       initBreadcrumbs(
         { ...defaultBreadcrumbConfig, console: true },

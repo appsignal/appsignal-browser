@@ -3,4 +3,4 @@ bump: patch
 type: change
 ---
 
-Keep the log lines of the SDK out of the console breadcrumbs. A line that starts with `[appsignal]` reports a failure inside the SDK, and it used one of the 25 breadcrumbs of an error.
+Keep the log lines of the SDK out of the console breadcrumbs. Such a line used one of the 25 breadcrumbs of an error, and it can quote the exception of a host hook. `captureError` also ignores a call that a console wrapper of the host makes for such a line.

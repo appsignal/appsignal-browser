@@ -101,13 +101,18 @@ export function pruneForJson(value: unknown): unknown {
 
 interface NodeBudget { left: number }
 
-/** The marker for a node or a window, which hold what the page shows, what the
- * visitor typed and the full page URL. By shape, not `instanceof`: that is
- * false for an object of another frame. */
+/** The marker for a node, a window or a React fiber, which hold what the page
+ * shows, what the visitor typed and the full page URL. By shape, not
+ * `instanceof`: that is false for an object of another frame. */
 function pageObjectMarker(object: object): string | null {
   try {
-    const candidate = object as { nodeType?: unknown; nodeName?: unknown; cloneNode?: unknown; window?: unknown };
+    const candidate = object as {
+      nodeType?: unknown; nodeName?: unknown; cloneNode?: unknown; window?: unknown; tag?: unknown;
+    };
     if (candidate.window === object) return "[Window]";
+    if (typeof candidate.tag === "number" && "stateNode" in object && "memoizedProps" in object) {
+      return "[ReactFiber]";
+    }
     const isNode =
       typeof candidate.nodeType === "number" &&
       typeof candidate.nodeName === "string" &&
@@ -116,6 +121,13 @@ function pageObjectMarker(object: object): string | null {
   } catch {
     return null;
   }
+}
+
+/** Half of an emoji, left by a cut, serializes to an escape that a strict JSON
+ * parser refuses, and the server then loses the whole payload. */
+function wellFormed(text: string): string {
+  const candidate = text as string & { toWellFormed?: () => string };
+  return typeof candidate.toWellFormed === "function" ? candidate.toWellFormed() : text;
 }
 
 function copyValue(value: unknown, depth: number, ancestors: object[], budget: NodeBudget): unknown {
@@ -127,7 +139,8 @@ function copyValue(value: unknown, depth: number, ancestors: object[], budget: N
   if (value === null) return null;
 
   const type = typeof value;
-  if (type === "string" || type === "number" || type === "boolean") return value;
+  if (type === "string") return wellFormed(value as string);
+  if (type === "number" || type === "boolean") return value;
   if (type === "bigint") return String(value);
   if (type !== "object") return undefined;
 
@@ -138,8 +151,9 @@ function copyValue(value: unknown, depth: number, ancestors: object[], budget: N
 
   ancestors.push(object);
   try {
-    // React keeps the value of an input in the own properties of its node, and
-    // a React event points at the window through `view`.
+    // React keeps the value of an input in the own properties of its node. A
+    // React event points at the window through `view`, and before React 17 at
+    // the fiber of its target, which holds the props.
     const marker = pageObjectMarker(object);
     if (marker) return marker;
     if (depth >= MAX_JSON_DEPTH) return Array.isArray(object) ? "[Array]" : "[Object]";
@@ -202,10 +216,17 @@ export function pruneRecordForJson(value: Record<string, unknown>): Record<strin
 
 // --- Logging and host hooks ---
 
+let isWritingOwnLogLine = false;
+
+/** True while the SDK writes its own line to the console. A host can wrap the
+ * console and record or report what goes through it, and that line can quote
+ * the exception of a host hook, so the collectors stay away from it. */
+export function isOwnLogLine(): boolean {
+  return isWritingOwnLogLine;
+}
+
 /** The SDK's own failures go to the console under one prefix, so a host can
  * recognise and filter them. One place to change the channel. */
-export const LOG_PREFIX = "[appsignal] ";
-
 export function logError(message: string, error?: unknown): void {
   // Hosts commonly wrap console methods. Logging is itself part of a failure
   // path, so a missing console or a wrapper that throws must not reopen the
@@ -213,8 +234,15 @@ export function logError(message: string, error?: unknown): void {
   try {
     const target = globalThis.console;
     const logger = target?.error;
-    if (typeof logger === "function") logger.call(target, `${LOG_PREFIX}${message}`, error);
-  } catch { /* best effort */ }
+    if (typeof logger === "function") {
+      isWritingOwnLogLine = true;
+      logger.call(target, `[appsignal] ${message}`, error);
+    }
+  } catch {
+    /* best effort */
+  } finally {
+    isWritingOwnLogLine = false;
+  }
 }
 
 /** Run one teardown step. Cleanup is a postcondition, not an all-or-nothing
