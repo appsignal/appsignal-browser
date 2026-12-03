@@ -53,7 +53,7 @@ interface BrowserConfig {
     sampleRate?: number;           // 0..1, default: 1.0
   };
   breadcrumbs?: {
-    network?: boolean;             // default: true — fetch/XHR breadcrumbs
+    network?: boolean;             // default: true — fetch/XHR and document load breadcrumbs
     console?: boolean;             // default: true — patches warn/error
     clicks?: boolean;              // default: true
     longTasks?: boolean;           // default: true
@@ -165,6 +165,8 @@ by application code after a 500 remains a separate JavaScript error.
 
 **URL privacy.** The error payload's `environment.url` is scrubbed through `privacy.queryParamsAllowlist`, identically to every other captured URL — raw query params and OAuth fragments never ride along.
 
+**Offline state.** The error payload has `environment.offline: "true"` when `navigator.onLine` is `false` at the moment of the error. An error from an online browser does not have the key.
+
 **Error grouping (`action`).** Errors group server-side by `action`, which is the `setRouteTemplate()` template (e.g. `/users/:id`) when set, otherwise the raw `location.pathname`. Declaring a template keeps ID-heavy routes from fragmenting into one error group per id — the same route key vitals attribution uses.
 
 **Error tags.** The wire payload's `tags` map carries only what the host set via `setTags()` — arbitrary string key-values, coerced to strings (server-truncated to 256 bytes), capped at 32 keys. The SDK injects no identity of its own.
@@ -188,7 +190,7 @@ beforeError: (e) => {
 
 ### Breadcrumbs
 
-Ordered timeline of what happened before an error, snapshotted into the error payload. Categories are toggled via `breadcrumbs.*` at `init()`.
+Ordered timeline of what happened before an error, snapshotted into the error payload. Some categories have an on/off option in `breadcrumbs.*` at `init()` (see *Configuration*). To drop a category without an option, use `beforeBreadcrumb`.
 
 Error payloads carry the **last 25 breadcrumbs**; older entries drop as newer ones arrive.
 
@@ -200,6 +202,7 @@ Error payloads carry the **last 25 breadcrumbs**; older entries drop as newer on
 | `console` | `console.warn` and `console.error`, first 200 chars. `console.log` is not patched. |
 | `long_task` | Any main-thread block over 50 ms, with script attribution where the Long Animation Frame API is available. |
 | `visibility` | Tab became hidden or visible. |
+| `connectivity` | The browser went offline or online, from the `offline` and `online` events. |
 | `error` | Each captured error, so an earlier error appears in a later one's trail. |
 
 URLs are scrubbed through `privacy.queryParamsAllowlist`, and requests matching `privacy.networkBlocklist` — or going to the AppSignal endpoint — are skipped entirely. Request and response **bodies are never captured**; attach what you need with `addBreadcrumb` instead.
@@ -252,7 +255,7 @@ https://example.com/dashboard?utm_source=email&token=abc
   → https://example.com/dashboard?utm_source=email
 
 https://example.com/checkout#/payment
-  → unchanged — hash routes and plain anchors are kept verbatim
+  → unchanged — `#/` and `#!/` hash routes and plain anchors are kept verbatim
 
 https://example.com/callback#access_token=ey…&token_type=bearer
   → https://example.com/callback
@@ -299,7 +302,7 @@ Other defaults that round out the privacy posture:
 **Filtering hooks.** Two early-pipeline callbacks, both run before any buffering:
 
 - `beforeError(event) → IncomingError | null` — fires once per error at the SDK's entry point, before the error breadcrumb is added and before dedupe. Mutate to redact `message`/`stack`/etc.; return `null` to drop (no breadcrumb pollution, no dedupe slot consumed). Sync only — a `Promise` return is detected, logged as a `console.error`, and the event is dropped.
-- `beforeBreadcrumb(breadcrumb) → Breadcrumb | null` — fires once per breadcrumb at insertion (network, click, navigation, console, error, manual). Mutate to redact `message`/`data`; return `null` to drop.
+- `beforeBreadcrumb(breadcrumb) → Breadcrumb | null` — fires once per breadcrumb at insertion (network, click, navigation, console, long_task, visibility, connectivity, error, manual). Mutate to redact `message`/`data`; return `null` to drop.
 
 ## React (`@appsignal/browser/react`)
 

@@ -5,7 +5,7 @@ import { getLastErrorTimestamp } from "./errors.js";
 import { traceIdForRequest } from "./tracing.js";
 import { safeUrl, globMatch, scrubUrl, timeOrigin, errorLike, pruneRecordForJson, applyHook, attemptCleanup } from "./utils.js";
 import { onAfterRequest, type RequestResult } from "./network-hook.js";
-import { onVisibilityChange, onPageHide } from "./lifecycle.js";
+import { onVisibilityChange, onPageHide, onConnectivityChange } from "./lifecycle.js";
 
 // Two parallel ring buffers, split at write time:
 //
@@ -33,6 +33,7 @@ const ERROR_BUFFER_CATEGORIES: ReadonlySet<string> = new Set([
   "error",
   "long_task",
   "visibility",
+  "connectivity",
 ]);
 
 let sessionBuffer = new RingBuffer<Breadcrumb>(SESSION_BUFFER_CAPACITY);
@@ -178,6 +179,7 @@ export function initBreadcrumbs(
   initLongTasks();
   initScrollDepth();
   initVisibility();
+  initConnectivity();
   initTabLifecycle();
 }
 
@@ -572,16 +574,19 @@ function findAttribute(el: Element, attr: string): string {
 // --- Document load ---
 
 function recordDocumentLoad(): void {
+  if (!config.network) return
   try {
     const entries = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[]
     if (entries.length === 0) return
     const nav = entries[0]
+    if (isBlocklisted(nav.name)) return
+    const url = scrubUrl(nav.name, queryParamsAllowlist)
 
     const duration = Math.round(nav.responseEnd - nav.startTime)
     const data: Record<string, unknown> = {
       initiator: "document",
       method: "GET",
-      url: nav.name,
+      url,
       status: nav.responseStatus || 200,
       duration,
     }
@@ -593,7 +598,7 @@ function recordDocumentLoad(): void {
     addBreadcrumb({
       timestamp: Math.round(nav.startTime + timeOrigin()),
       category: "network",
-      message: `GET ${nav.name}`,
+      message: `GET ${url}`,
       data,
     })
   } catch {
@@ -1067,11 +1072,12 @@ function getScrollPercent(target?: EventTarget | null): number {
 
 function flushScrollDepth(): void {
   if (config.scrollDepth && maxScrollPercent > 0 && lastScrollUrl) {
+    const url = scrubUrl(lastScrollUrl, queryParamsAllowlist);
     addBreadcrumb({
       timestamp: Date.now(),
       category: "scroll_depth",
-      message: `${maxScrollPercent}% of ${lastScrollUrl}`,
-      data: { percent: maxScrollPercent, url: lastScrollUrl },
+      message: `${maxScrollPercent}% of ${url}`,
+      data: { percent: maxScrollPercent, url },
     });
   }
   maxScrollPercent = 0;
@@ -1119,6 +1125,20 @@ function initVisibility(): void {
       timestamp: Date.now(),
       category: "visibility",
       message: `Tab became ${state}`,
+      data: { state },
+    });
+  });
+  cleanups.push(off);
+}
+
+// --- Connectivity tracking ---
+
+function initConnectivity(): void {
+  const off = onConnectivityChange((state) => {
+    addBreadcrumb({
+      timestamp: Date.now(),
+      category: "connectivity",
+      message: `Browser went ${state}`,
       data: { state },
     });
   });

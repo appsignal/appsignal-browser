@@ -254,10 +254,10 @@ function stripHashRouteTrailingSlash(hashRoute: string): string {
  *
  * Fragment heuristic:
  *  - no `=` → opaque (anchor) → preserved verbatim
- *  - starts with `/` → hash route, maybe with embedded query → preserved verbatim
- *  - parses as URLSearchParams and round-trips identically → query-like
- *    (e.g. OAuth implicit `#access_token=...`) → allowlist applied
- *  - otherwise → preserved verbatim
+ *  - starts with `/` or `!/` → hash route, maybe with embedded query → preserved verbatim
+ *  - a `?` before the first `=` → route with a query (`#inbox?tab=a`) → route
+ *    preserved, allowlist applied to the query
+ *  - otherwise → query-like (e.g. OAuth implicit `#access_token=...`) → allowlist applied
  *
  * This defends against OAuth implicit flow leaks while keeping hash-routed
  * apps (React Router HashRouter, etc.) usable without an extra option. */
@@ -281,16 +281,16 @@ export function scrubUrl(url: string, allowlist: string[]): string {
     const rawHash = parsed.hash.slice(1);
     let hashOut = "";
     if (rawHash) {
-      if (!rawHash.includes("=") || rawHash.startsWith("/")) {
+      if (!rawHash.includes("=") || rawHash.startsWith("/") || rawHash.startsWith("!/")) {
         hashOut = `#${rawHash}`;
       } else {
-        const hashParams = new URLSearchParams(rawHash);
-        if (hashParams.toString() === rawHash) {
-          const scrubbed = filterParams(hashParams);
-          hashOut = scrubbed ? `#${scrubbed}` : "";
-        } else {
-          hashOut = `#${rawHash}`;
-        }
+        const queryStart = rawHash.indexOf("?");
+        const isRouteWithQuery = queryStart !== -1 && queryStart < rawHash.indexOf("=");
+        const route = isRouteWithQuery ? rawHash.slice(0, queryStart) : "";
+        const query = isRouteWithQuery ? rawHash.slice(queryStart + 1) : rawHash;
+        const scrubbed = filterParams(new URLSearchParams(query));
+        const fragment = route + (isRouteWithQuery && scrubbed ? "?" : "") + scrubbed;
+        hashOut = fragment ? `#${fragment}` : "";
       }
     }
 

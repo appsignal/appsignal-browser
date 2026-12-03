@@ -114,7 +114,7 @@ describe("breadcrumbs", () => {
       // ERROR_BUFFER_CATEGORIES explicitly — a safer default than denylist.
       const allowed = [
         "navigation", "click", "network",
-        "console", "error", "long_task", "visibility",
+        "console", "error", "long_task", "visibility", "connectivity",
       ];
       for (const category of allowed) {
         addBreadcrumb({ timestamp: 1, category, message: `${category} crumb` });
@@ -809,6 +809,46 @@ describe("breadcrumbs", () => {
       });
       vi.useRealTimers();
     });
+
+    describe("with query params in the page URL", () => {
+      const originalUrl = location.href;
+
+      afterEach(() => {
+        Object.defineProperty(document, "visibilityState", {
+          value: "visible",
+          writable: true,
+          configurable: true,
+        });
+        vi.useRealTimers();
+        history.replaceState(null, "", originalUrl);
+      });
+
+      it("keeps only allowlisted query params in the scroll depth URL", () => {
+        vi.useFakeTimers();
+        history.replaceState(null, "", "/pricing?token=secret&utm_source=mail");
+        initBreadcrumbs(
+          { ...defaultBreadcrumbConfig, scrollDepth: true },
+          ["http://localhost/ingest/browser"],
+          ["utm_*"],
+        );
+        clearBreadcrumbs();
+
+        document.body.dispatchEvent(new Event("scroll", { bubbles: false }));
+        vi.advanceTimersByTime(250);
+        Object.defineProperty(document, "visibilityState", {
+          value: "hidden",
+          writable: true,
+          configurable: true,
+        });
+        document.dispatchEvent(new Event("visibilitychange"));
+
+        const scrollDepths = getSnapshot().filter((b) => b.category === "scroll_depth");
+        const scrubbedUrl = `${location.origin}/pricing?utm_source=mail`;
+        expect(scrollDepths.map((b) => [b.message, b.data?.url])).toEqual([
+          [`100% of ${scrubbedUrl}`, scrubbedUrl],
+        ]);
+      });
+    });
   });
 
   describe("visibility breadcrumbs", () => {
@@ -820,6 +860,87 @@ describe("breadcrumbs", () => {
       const vis = getSnapshot().filter((b) => b.category === "visibility");
       expect(vis.length).toBeGreaterThanOrEqual(1);
       expect(vis[0].data?.state).toBeDefined();
+    });
+  });
+
+  describe("document load breadcrumb", () => {
+    const navigationEntry = {
+      name: "http://localhost/products?token=secret&utm_source=mail",
+      startTime: 0,
+      responseEnd: 120,
+      responseStatus: 200,
+    } as PerformanceNavigationTiming;
+
+    beforeEach(() => {
+      vi.spyOn(performance, "getEntriesByType").mockImplementation((type) =>
+        type === "navigation" ? [navigationEntry] : [],
+      );
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    const documentLoads = () =>
+      getSnapshot().filter((b) => b.category === "network" && b.data?.initiator === "document");
+
+    it("records the document load when network breadcrumbs are on", () => {
+      initBreadcrumbs({ ...defaultBreadcrumbConfig, network: true }, ["http://localhost/ingest/browser"]);
+
+      expect(documentLoads().map((b) => b.message)).toEqual(["GET http://localhost/products"]);
+    });
+
+    it("keeps only allowlisted query params in the document load URL", () => {
+      initBreadcrumbs(
+        { ...defaultBreadcrumbConfig, network: true },
+        ["http://localhost/ingest/browser"],
+        ["utm_*"],
+      );
+
+      expect(documentLoads().map((b) => [b.message, b.data?.url])).toEqual([
+        ["GET http://localhost/products?utm_source=mail", "http://localhost/products?utm_source=mail"],
+      ]);
+    });
+
+    it("skips the document load when its URL is blocklisted", () => {
+      initBreadcrumbs(
+        { ...defaultBreadcrumbConfig, network: true },
+        ["http://localhost/ingest/browser"],
+        [],
+        ["localhost/products"],
+      );
+
+      expect(documentLoads()).toEqual([]);
+    });
+
+    it("skips the document load when network breadcrumbs are off", () => {
+      initBreadcrumbs(defaultBreadcrumbConfig, ["http://localhost/ingest/browser"]);
+
+      expect(documentLoads()).toEqual([]);
+    });
+  });
+
+  describe("connectivity breadcrumbs", () => {
+    it("records the browser going offline and online in the error context", () => {
+      initBreadcrumbs(defaultBreadcrumbConfig, ["http://localhost/ingest/browser"]);
+
+      window.dispatchEvent(new Event("offline"));
+      window.dispatchEvent(new Event("online"));
+
+      const connectivity = getErrorBreadcrumbs().filter((b) => b.category === "connectivity");
+      expect(connectivity.map((b) => [b.message, b.data?.state])).toEqual([
+        ["Browser went offline", "offline"],
+        ["Browser went online", "online"],
+      ]);
+    });
+
+    it("stops recording after destroy", () => {
+      initBreadcrumbs(defaultBreadcrumbConfig, ["http://localhost/ingest/browser"]);
+      destroyBreadcrumbs();
+
+      window.dispatchEvent(new Event("offline"));
+
+      expect(getSnapshot().filter((b) => b.category === "connectivity")).toEqual([]);
     });
   });
 

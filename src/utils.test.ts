@@ -319,13 +319,35 @@ describe("scrubUrl", () => {
       ).toBe("https://app.com/cb#state=abc");
     });
 
-    it("preserves anchors with '=' that don't round-trip as URLSearchParams", () => {
-      // `new URLSearchParams("anchor")` round-trips to "anchor=" — not equal to
-      // the raw input, so the heuristic treats it as opaque and preserves it.
-      // (Strictly, "k=v" with no `&` still round-trips, so single-pair anchors
-      // like `#section=1` would be scrubbed; that's accepted as a rare case.)
-      expect(scrubUrl("https://app.com/#section-1", [])).toBe(
-        "https://app.com/#section-1",
+    it("scrubs a fragment with a percent-encoded value", () => {
+      const url = "https://app.com/cb#access_token=secret&scope=email%20profile";
+
+      expect(scrubUrl(url, [])).toBe("https://app.com/cb");
+      expect(scrubUrl(url, ["scope"])).toBe("https://app.com/cb#scope=email+profile");
+    });
+
+    it("scrubs a fragment that has a key without a value", () => {
+      expect(scrubUrl("https://app.com/cb#access_token=secret&implicit", [])).toBe(
+        "https://app.com/cb",
+      );
+    });
+
+    it("keeps a route without a leading slash and scrubs its query", () => {
+      const url = "https://app.com/#inbox?filter=unread&token=xyz";
+
+      expect(scrubUrl(url, [])).toBe("https://app.com/#inbox");
+      expect(scrubUrl(url, ["filter"])).toBe("https://app.com/#inbox?filter=unread");
+    });
+
+    it("does not read a URL in a value as a route", () => {
+      expect(
+        scrubUrl("https://app.com/cb#access_token=secret&redirect=https://x.com/a?b=c", []),
+      ).toBe("https://app.com/cb");
+    });
+
+    it("preserves a hashbang route with an embedded query", () => {
+      expect(scrubUrl("https://app.com/#!/oauth-cb?token=xyz", [])).toBe(
+        "https://app.com/#!/oauth-cb?token=xyz",
       );
     });
 

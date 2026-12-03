@@ -402,12 +402,14 @@ describe("a fetch input from another frame", () => {
   // is false for an object the host built elsewhere. Stand-ins that fail the
   // same check model that, since jsdom has no second frame to build one in.
   const foreignRequest = (init: { method?: string; headers?: Record<string, string>; signal?: AbortSignal }): Request => {
-    const real = new Request("https://example.com/api", init);
+    // Newer Node versions reject jsdom's AbortSignal in their own Request.
+    const { signal, ...requestInit } = init;
+    const real = new Request("https://example.com/api", requestInit);
     return {
       url: real.url,
       method: real.method,
       headers: real.headers,
-      signal: init.signal ?? real.signal,
+      signal: signal ?? real.signal,
       mode: real.mode,
       get [Symbol.toStringTag]() { return "Request"; },
     } as unknown as Request;

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { initTransport, sendError, sendEvents, sendBeaconEvents, sendReplayChunk, destroyTransport } from "./transport.js";
+import { destroyLifecycle } from "./lifecycle.js";
 import type { EventPayload, FrontendTransaction, ReplayChunk, SessionContext } from "./types.js";
 import { SDK_VERSION } from "./version.js";
 
@@ -169,6 +170,30 @@ describe("transport", () => {
 
     // The drain sends it when the tab comes back.
     window.dispatchEvent(new Event("online"));
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the queue when the browser goes offline", () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response());
+    (navigator as unknown as { sendBeacon: unknown }).sendBeacon = vi.fn();
+    sendReplayChunk(replayPayload(80 * 1024), true);
+
+    window.dispatchEvent(new Event("offline"));
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    window.dispatchEvent(new Event("online"));
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("subscribes again when it starts after a lifecycle destroy", () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response());
+    (navigator as unknown as { sendBeacon: unknown }).sendBeacon = vi.fn();
+    destroyLifecycle();
+    initTransport("http://localhost", "test-key");
+    sendReplayChunk(replayPayload(80 * 1024), true);
+
+    window.dispatchEvent(new Event("online"));
+
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 

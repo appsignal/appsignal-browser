@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   initErrors,
   destroyErrors,
@@ -384,7 +384,7 @@ describe("errors", () => {
       });
     });
 
-    it("derives action per category (navigation, click, console, visibility)", () => {
+    it("derives action per category (navigation, click, console, visibility, connectivity)", () => {
       const crumbs: Breadcrumb[] = [
         {
           timestamp: 1747756795_000, category: "navigation",
@@ -406,6 +406,11 @@ describe("errors", () => {
           message: "hidden",
           data: { state: "hidden" },
         },
+        {
+          timestamp: 1747756801_000, category: "connectivity",
+          message: "Browser went offline",
+          data: { state: "offline" },
+        },
       ];
       getErrorBreadcrumbsMock.mockReturnValue(crumbs);
       initErrors({ enabled: true, sampleRate: 1.0 }, []);
@@ -417,6 +422,7 @@ describe("errors", () => {
         "button#add-to-cart",
         "warn",
         "hidden",
+        "offline",
       ]);
     });
 
@@ -475,6 +481,36 @@ describe("errors", () => {
 
       const payload = sendErrorMock.mock.calls[0][0] as FrontendTransaction;
       expect(payload.environment.url).toBe("https://app.example.com/checkout");
+    });
+  });
+
+  describe("environment.offline", () => {
+    let restoreOnLine = (): void => {};
+    const setOnLine = (isOnline: boolean): void => {
+      const spy = vi.spyOn(navigator, "onLine", "get").mockReturnValue(isOnline);
+      restoreOnLine = () => spy.mockRestore();
+    };
+
+    afterEach(() => {
+      restoreOnLine();
+    });
+
+    it("says that the browser was offline when the error occurred", () => {
+      setOnLine(false);
+      initErrors({ enabled: true, sampleRate: 1.0 }, []);
+      fireError("boom");
+
+      const payload = sendErrorMock.mock.calls[0][0] as FrontendTransaction;
+      expect(payload.environment.offline).toBe("true");
+    });
+
+    it("sends no offline value when the browser was online", () => {
+      setOnLine(true);
+      initErrors({ enabled: true, sampleRate: 1.0 }, []);
+      fireError("boom");
+
+      const payload = sendErrorMock.mock.calls[0][0] as FrontendTransaction;
+      expect(payload.environment).toEqual({ url: location.href });
     });
   });
 

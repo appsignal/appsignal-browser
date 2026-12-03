@@ -396,7 +396,10 @@ function toFrontendTransaction(error: BrowserError, trace?: ErrorTrace): Fronten
     // explicitly via setTags.
     tags: getTags(),
     // The full href can contain a token or an OAuth fragment.
-    environment: { url: scrubPageUrl(location.href, allowlist) },
+    environment: {
+      url: scrubPageUrl(location.href, allowlist),
+      ...(navigator.onLine === false ? { offline: "true" } : {}),
+    },
     user_agent: navigator.userAgent,
   };
 }
@@ -433,6 +436,7 @@ function actionForBreadcrumb(
     case "console":
       return String(data.level ?? "");
     case "visibility":
+    case "connectivity":
     case "tab":
       return String(data.state ?? "");
     default:

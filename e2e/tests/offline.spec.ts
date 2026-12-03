@@ -1,7 +1,7 @@
 // Offline → online recovery. While offline, transport.send sees
 // !navigator.onLine and enqueues instead of fetching (transport.ts:124-127).
 // When the browser comes back online, the `online` listener fires
-// flushOnline → drainQueue → doFetch for every queued payload
+// drainQueue → doFetch for every queued payload
 // (transport.ts:146-184). Network-flaky users (mobile, transit) hit this
 // constantly; a regression would silently drop data they generated while
 // disconnected.
@@ -52,4 +52,12 @@ test("events queued while offline drain when the browser comes back online", asy
     message: "manual breadcrumb",
     data: { from: "e2e" },
   });
+
+  const offline = await pollFor(request, (items) =>
+    ingestEvents(items)
+      .flatMap((e) => (e.breadcrumbs as Array<Record<string, unknown>>) ?? [])
+      .find((b) => b.category === "connectivity" && b.message === "Browser went offline"),
+  );
+
+  expect(offline).toMatchObject({ data: { state: "offline" } });
 });

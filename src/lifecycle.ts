@@ -1,4 +1,4 @@
-// Single visibilitychange + pagehide listener fanned out to subscribers.
+// Single visibilitychange, pagehide, online and offline listener fanned out to subscribers.
 // Each collector module previously registered its own DOM listeners;
 // consolidating here cuts the registration/teardown surface and keeps
 // the firing order consistent across modules.
@@ -7,13 +7,18 @@ import { attemptCleanup } from "./utils.js";
 
 type VisListener = (state: DocumentVisibilityState) => void;
 type PageHideListener = (persisted: boolean) => void;
+type ConnectivityState = "online" | "offline";
+type ConnectivityListener = (state: ConnectivityState) => void;
 
 let visListeners: VisListener[] = [];
 let pageHideListeners: PageHideListener[] = [];
+let connectivityListeners: ConnectivityListener[] = [];
 
 let installed = false;
 let visHandler: (() => void) | null = null;
 let pageHideHandler: ((e: PageTransitionEvent) => void) | null = null;
+let onlineHandler: (() => void) | null = null;
+let offlineHandler: (() => void) | null = null;
 
 export function onVisibilityChange(fn: VisListener): () => void {
   visListeners.push(fn);
@@ -30,6 +35,15 @@ export function onPageHide(fn: PageHideListener): () => void {
   return () => {
     const i = pageHideListeners.indexOf(fn);
     if (i >= 0) pageHideListeners.splice(i, 1);
+  };
+}
+
+export function onConnectivityChange(fn: ConnectivityListener): () => void {
+  connectivityListeners.push(fn);
+  ensureInstalled();
+  return () => {
+    const i = connectivityListeners.indexOf(fn);
+    if (i >= 0) connectivityListeners.splice(i, 1);
   };
 }
 
@@ -51,12 +65,23 @@ function ensureInstalled(): void {
     }
   };
   window.addEventListener("pagehide", pageHideHandler as EventListener);
+
+  const notifyConnectivity = (state: ConnectivityState) => () => {
+    for (const l of connectivityListeners) {
+      try { l(state); } catch { /* don't break the chain */ }
+    }
+  };
+  onlineHandler = notifyConnectivity("online");
+  offlineHandler = notifyConnectivity("offline");
+  window.addEventListener("online", onlineHandler);
+  window.addEventListener("offline", offlineHandler);
 }
 
 export function destroyLifecycle(): void {
   if (!installed) return;
   visListeners = [];
   pageHideListeners = [];
+  connectivityListeners = [];
   // `installed` says our listeners are on the globals, so it goes down only
   // when they are off. A later ensureInstalled must not attach a second pair.
   // A handler stays referenced until its detach succeeds, so a later destroy
@@ -73,5 +98,18 @@ export function destroyLifecycle(): void {
       pageHideHandler = null;
     }
   }
-  installed = visHandler !== null || pageHideHandler !== null;
+  if (onlineHandler) {
+    const handler = onlineHandler;
+    if (attemptCleanup("online listener", () => window.removeEventListener("online", handler))) {
+      onlineHandler = null;
+    }
+  }
+  if (offlineHandler) {
+    const handler = offlineHandler;
+    if (attemptCleanup("offline listener", () => window.removeEventListener("offline", handler))) {
+      offlineHandler = null;
+    }
+  }
+  installed =
+    visHandler !== null || pageHideHandler !== null || onlineHandler !== null || offlineHandler !== null;
 }

@@ -27,7 +27,7 @@ export interface BrowserConfig {
   beforeError?: (event: IncomingError) => IncomingError | null;
   /** Inspect or modify each breadcrumb at the moment it's pushed into the
    * ring buffer, before any flush. Fires for every breadcrumb the SDK
-   * collects (network, click, navigation, console, error, manual). Return
+   * collects (network, click, navigation, console, long_task, visibility, connectivity, error, manual). Return
    * null to drop it — the breadcrumb never enters the buffer and ships in
    * neither error payloads nor periodic events payloads. Mutate to redact
    * (PII in messages, sensitive data fields). Runs on the page's hot path;
@@ -82,11 +82,13 @@ export interface PrivacyConfig {
    *
    * Fragments are scrubbed by the same allowlist *only when they look like
    * a query string* (`#k=v&k=v`); hash routes (`#/route`) and opaque
-   * anchors (`#section-1`) are preserved.
+   * anchors (`#section-1`) are preserved. A `#route?k=v` fragment keeps its
+   * route, and the allowlist applies to its query.
    *
    * Applied to:
    *  - network breadcrumb URLs and automatic request-error URLs
    *  - SPA navigation breadcrumbs (`data.from`, `data.to`)
+   *  - the scroll depth breadcrumb URL
    *  - `session_context.page_url` and `session_context.referrer`
    *  - `web_vitals.page_url`
    *  - the error payload's `environment.url` */
@@ -295,6 +297,9 @@ export interface FrontendTransaction extends Partial<ErrorTrace> {
   tags: ErrorTags;
   environment: {
     url: string;
+    /** Present only when `navigator.onLine` is `false` at the moment of the
+     * error. The processor reads each environment value as a string. */
+    offline?: "true";
   };
   user_agent: string;
 }
