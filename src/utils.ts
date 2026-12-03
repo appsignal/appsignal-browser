@@ -101,10 +101,21 @@ export function pruneForJson(value: unknown): unknown {
 
 interface NodeBudget { left: number }
 
-/** By shape, not `instanceof Node`: that is false for a node of another frame. */
-function isDomNode(object: object): boolean {
-  const node = object as { nodeType?: unknown; nodeName?: unknown };
-  return typeof node.nodeType === "number" && typeof node.nodeName === "string";
+/** The marker for a node or a window, which hold what the page shows, what the
+ * visitor typed and the full page URL. By shape, not `instanceof`: that is
+ * false for an object of another frame. */
+function pageObjectMarker(object: object): string | null {
+  try {
+    const candidate = object as { nodeType?: unknown; nodeName?: unknown; cloneNode?: unknown; window?: unknown };
+    if (candidate.window === object) return "[Window]";
+    const isNode =
+      typeof candidate.nodeType === "number" &&
+      typeof candidate.nodeName === "string" &&
+      typeof candidate.cloneNode === "function";
+    return isNode ? "[Node]" : null;
+  } catch {
+    return null;
+  }
 }
 
 function copyValue(value: unknown, depth: number, ancestors: object[], budget: NodeBudget): unknown {
@@ -127,9 +138,10 @@ function copyValue(value: unknown, depth: number, ancestors: object[], budget: N
 
   ancestors.push(object);
   try {
-    // A node holds what the page shows and what the visitor typed: React keeps
-    // the value of an input in the node's own properties.
-    if (isDomNode(object)) return "[Node]";
+    // React keeps the value of an input in the own properties of its node, and
+    // a React event points at the window through `view`.
+    const marker = pageObjectMarker(object);
+    if (marker) return marker;
     if (depth >= MAX_JSON_DEPTH) return Array.isArray(object) ? "[Array]" : "[Object]";
 
     // `JSON.stringify` asks for `toJSON` first, so honour it: a Date, a Luxon
@@ -184,7 +196,8 @@ export function pruneRecordForJson(value: Record<string, unknown>): Record<strin
   if (safe !== null && typeof safe === "object" && !Array.isArray(safe)) {
     return safe as Record<string, unknown>;
   }
-  return { value: safe };
+  // A function or a symbol has no place in JSON, so nothing is left to keep.
+  return safe === undefined ? {} : { value: safe };
 }
 
 // --- Logging and host hooks ---

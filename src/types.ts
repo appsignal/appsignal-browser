@@ -281,8 +281,8 @@ export interface FrontendTransaction extends Partial<ErrorTrace> {
   action: string;
   /** Maps to `BrowserConfig.appVersion`. */
   revision?: string;
-  /** The error context after `beforeError`, as a pruned copy. Absent when the
-   * context is empty. */
+  /** The error context after `beforeError`: a pruned copy, or a marker when
+   * the copy is over the size limit. Absent when the context is empty. */
   params?: Record<string, unknown>;
   error: {
     name: string;

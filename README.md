@@ -166,9 +166,9 @@ by application code after a 500 remains a separate JavaScript error.
 
 **Error context.** The second argument of `captureError(error, context)` goes to AppSignal as the `params` of the error. `beforeError` receives it as `context` and can change or remove it. The hook gets your own object and not a copy, so return a new `context` when you remove a value. An empty context sends no `params`. When `beforeError` throws, the SDK sends the error without its context and logs the failure of the hook.
 
-The SDK sends a copy of the context. The copy keeps objects 4 levels deep, with the context as the first level. It keeps 50 entries in each object or array, and 1000 values in total. A deeper object becomes `[Object]` or `[Array]`, a value after the 1000th becomes `[Truncated]`, and a DOM node becomes `[Node]`. The copy does not shorten a string. When the copy is over 32 KB, the SDK sends `{ "value": "[Truncated]" }` in its place, so that a large context cannot hold back the error. A hidden tab sends the whole error with `sendBeacon`, which takes 64 KB at most.
+The SDK sends a copy of the context. The copy keeps objects 4 levels deep, with the context as the first level. It keeps 50 entries in each object or array, and 1000 values in total. A deeper object becomes `[Object]` or `[Array]`, a value after the 1000th becomes `[Truncated]`, a DOM node becomes `[Node]`, and a window becomes `[Window]`. The copy does not shorten a string. When the copy is over 32 KB, the SDK sends `{ "value": "[Truncated]" }` in its place, so that a large context cannot hold back the error. A hidden tab sends the whole error with `sendBeacon`, which takes 64 KB at most.
 
-`captureError` does not report a fetch rejection again when the SDK already reported it as a failed request, so the SDK does not send the context of that call. Add those details in `beforeError`, which receives the request report.
+`captureError` does not report a fetch rejection again when the SDK already reported it as a failed request, so the SDK does not send the context of that call. To send details for that failure, report a new error: `captureError(new Error("Order failed", { cause: error }), context)`.
 
 **URL privacy.** The error payload's `environment.url` is scrubbed through `privacy.queryParamsAllowlist`, identically to every other captured URL — raw query params and OAuth fragments never ride along.
 
@@ -321,7 +321,7 @@ A subpath export of this package — nothing extra to install. `ErrorBoundary` c
 - `fallback` — React node or render function `(error, reset) => ReactNode`. Shown when an error is caught.
 - `onError` — optional callback `(error, componentStack) => void`. Called before sending to AppSignal.
 
-**Error context:** Each captured error includes `componentName` (parsed from the component stack) and `componentStack` (the full React hierarchy at the time of the error) in the `context` field. The SDK sends this context as the `params` of the error.
+**Error context:** Each captured error includes `componentName` (parsed from the component stack) and `componentStack` (the full React hierarchy at the time of the error) in the `context` field. The SDK sends this context as the `params` of the error, unless it is over 32 KB.
 
 **`withErrorBoundary` HOC:** Wraps any component in an `ErrorBoundary`. Same props minus `children`.
 

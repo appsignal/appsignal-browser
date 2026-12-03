@@ -610,11 +610,41 @@ describe("pruneForJson", () => {
     expect(pruned).toEqual({ element: "[Node]", step: "payment" });
   });
 
-  it("keeps an object that only looks a little like a node", () => {
-    expect(pruneForJson({ nodeType: "text", nodeName: "note" })).toEqual({
-      nodeType: "text",
-      nodeName: "note",
-    });
+  it("replaces a node of another frame with a marker", () => {
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    const foreignNode = frame.contentDocument!.createElement("input");
+
+    expect(foreignNode instanceof Node).toBe(false);
+    expect(pruneForJson({ element: foreignNode })).toEqual({ element: "[Node]" });
+    frame.remove();
+  });
+
+  it("replaces a window with a marker", () => {
+    // A React mouse event holds the window as `view`, and the window holds the
+    // full page URL.
+    expect(pruneForJson({ type: "click", view: window })).toEqual({ type: "click", view: "[Window]" });
+  });
+
+  it("keeps a host object that has the fields of a node and is not one", () => {
+    const host = { nodeType: 3, nodeName: "db-primary", window: "main" };
+
+    expect(pruneForJson(host)).toEqual(host);
+  });
+
+  it("skips only the key when a getter named as a node field throws", () => {
+    const host = {
+      get nodeType(): number {
+        throw new Error("no access");
+      },
+      step: "payment",
+    };
+
+    expect(pruneForJson(host)).toEqual({ step: "payment" });
+  });
+
+  it("gives an empty record for a function", () => {
+    expect(Object.keys(pruneRecordForJson((() => {}) as unknown as Record<string, unknown>))).toEqual([]);
   });
 
   it("keeps a record a record", () => {

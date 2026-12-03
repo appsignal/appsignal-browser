@@ -317,8 +317,8 @@ function handleError(
       hookResult = beforeErrorHook(incoming);
     } catch (error) {
       // A bug in host code must not lose the error. The hook is where the host
-      // redacts, and what it meant to remove is unknown now, so the context,
-      // which is host data, stays behind.
+      // redacts, and what it meant to remove is unknown now, so the context
+      // stays behind.
       logError("beforeError threw; the error goes out without its context", error);
       hookResult = { ...incoming, context: undefined };
     }
