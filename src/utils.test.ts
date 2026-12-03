@@ -600,6 +600,23 @@ describe("pruneForJson", () => {
     });
   });
 
+  it("replaces a DOM node with a marker and copies none of its properties", () => {
+    // React keeps the value of an input in the own properties of the node.
+    const input = document.createElement("input");
+    Object.assign(input, { reactProps: { value: "typed-secret" } });
+
+    const pruned = pruneForJson({ element: input, step: "payment" });
+
+    expect(pruned).toEqual({ element: "[Node]", step: "payment" });
+  });
+
+  it("keeps an object that only looks a little like a node", () => {
+    expect(pruneForJson({ nodeType: "text", nodeName: "note" })).toEqual({
+      nodeType: "text",
+      nodeName: "note",
+    });
+  });
+
   it("keeps a record a record", () => {
     const revocable = Proxy.revocable({ a: 1 }, {});
     revocable.revoke();

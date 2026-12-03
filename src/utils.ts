@@ -101,6 +101,12 @@ export function pruneForJson(value: unknown): unknown {
 
 interface NodeBudget { left: number }
 
+/** By shape, not `instanceof Node`: that is false for a node of another frame. */
+function isDomNode(object: object): boolean {
+  const node = object as { nodeType?: unknown; nodeName?: unknown };
+  return typeof node.nodeType === "number" && typeof node.nodeName === "string";
+}
+
 function copyValue(value: unknown, depth: number, ancestors: object[], budget: NodeBudget): unknown {
   // Every copied value costs a node, leaves included. Charging containers
   // alone would leave the real bound at MAX_JSON_NODES × MAX_JSON_ENTRIES.
@@ -121,6 +127,9 @@ function copyValue(value: unknown, depth: number, ancestors: object[], budget: N
 
   ancestors.push(object);
   try {
+    // A node holds what the page shows and what the visitor typed: React keeps
+    // the value of an input in the node's own properties.
+    if (isDomNode(object)) return "[Node]";
     if (depth >= MAX_JSON_DEPTH) return Array.isArray(object) ? "[Array]" : "[Object]";
 
     // `JSON.stringify` asks for `toJSON` first, so honour it: a Date, a Luxon

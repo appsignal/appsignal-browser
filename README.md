@@ -166,7 +166,7 @@ by application code after a 500 remains a separate JavaScript error.
 
 **Error context.** The second argument of `captureError(error, context)` goes to AppSignal as the `params` of the error. `beforeError` receives it as `context` and can change or remove it. The hook gets your own object and not a copy, so return a new `context` when you remove a value. An empty context sends no `params`.
 
-The SDK sends a copy of the context. The copy keeps objects 4 levels deep, with the context as the first level. It keeps 50 entries in each object or array, and 1000 values in total. A deeper object becomes `[Object]` or `[Array]`, and a value after the 1000th becomes `[Truncated]`. The copy does not shorten a string. When the copy is over 32 KB, the SDK sends `{ "value": "[Truncated]" }` in its place, so that a large context cannot hold back the error. A hidden tab sends the whole error with `sendBeacon`, which takes 64 KB at most.
+The SDK sends a copy of the context. The copy keeps objects 4 levels deep, with the context as the first level. It keeps 50 entries in each object or array, and 1000 values in total. A deeper object becomes `[Object]` or `[Array]`, a value after the 1000th becomes `[Truncated]`, and a DOM node becomes `[Node]`. The copy does not shorten a string. When the copy is over 32 KB, the SDK sends `{ "value": "[Truncated]" }` in its place, so that a large context cannot hold back the error. A hidden tab sends the whole error with `sendBeacon`, which takes 64 KB at most.
 
 `captureError` does not report a fetch rejection again when the SDK already reported it as a failed request, so the SDK does not send the context of that call. Add those details in `beforeError`, which receives the request report.
 
