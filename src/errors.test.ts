@@ -12,7 +12,8 @@ import * as session from "./session.js";
 import { setRouteTemplate } from "./vitals.js";
 import type { Breadcrumb, FrontendTransaction, IncomingError } from "./types.js";
 
-vi.mock("./transport.js", () => ({
+vi.mock("./transport.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./transport.js")>()),
   sendError: vi.fn(),
 }));
 
@@ -734,6 +735,103 @@ describe("errors", () => {
 
       expect(sendErrorMock).toHaveBeenCalledTimes(8);
     });
+  });
+
+  it("sends the context of a manual report as params", () => {
+    initErrors({ enabled: true, sampleRate: 1.0 }, []);
+
+    reportError(new Error("checkout failed"), { step: "payment", attempt: 2 });
+
+    const payload = sendErrorMock.mock.calls[0][0] as FrontendTransaction;
+    expect(payload.params).toEqual({ step: "payment", attempt: 2 });
+  });
+
+  it("sends no params for a manual report without a context", () => {
+    initErrors({ enabled: true, sampleRate: 1.0 }, []);
+
+    reportError(new Error("checkout failed without a context"));
+
+    expect(sendErrorMock.mock.calls[0][0]).not.toHaveProperty("params");
+  });
+
+  it("sends no params for an empty context", () => {
+    initErrors({ enabled: true, sampleRate: 1.0 }, []);
+
+    reportError(new Error("checkout failed with an empty context"), {});
+
+    expect(sendErrorMock.mock.calls[0][0]).not.toHaveProperty("params");
+  });
+
+  it("reads the context once for the wire and the subscribers", () => {
+    initErrors({ enabled: true, sampleRate: 1.0 }, []);
+    const subscriber = vi.fn();
+    onErrorReported(subscriber);
+    let reads = 0;
+    const context = {
+      get step() {
+        reads++;
+        return "payment";
+      },
+    };
+
+    reportError(new Error("checkout failed with a getter"), context);
+
+    const payload = sendErrorMock.mock.calls[0][0] as FrontendTransaction;
+    expect(payload.params).toEqual({ step: "payment" });
+    expect(subscriber.mock.calls[0][0].context).toEqual({ step: "payment" });
+    expect(reads).toBe(1);
+  });
+
+  it("sends the error with a marker in place of a context over 32 KB", () => {
+    initErrors({ enabled: true, sampleRate: 1.0 }, []);
+
+    reportError(new Error("checkout failed with a large context"), { response: "x".repeat(40_000) });
+
+    const payload = sendErrorMock.mock.calls[0][0] as FrontendTransaction;
+    expect(payload.error.message).toBe("checkout failed with a large context");
+    expect(payload.params).toEqual({ value: "[Truncated]" });
+  });
+
+  it("keeps a context under 32 KB", () => {
+    initErrors({ enabled: true, sampleRate: 1.0 }, []);
+
+    reportError(new Error("checkout failed with a medium context"), { response: "x".repeat(30_000) });
+
+    const payload = sendErrorMock.mock.calls[0][0] as FrontendTransaction;
+    expect(payload.params).toEqual({ response: "x".repeat(30_000) });
+  });
+
+  it("measures the context in bytes, not in characters", () => {
+    initErrors({ enabled: true, sampleRate: 1.0 }, []);
+
+    // 12 000 euro signs are 36 KB in UTF-8.
+    reportError(new Error("checkout failed with euro signs"), { response: "€".repeat(12_000) });
+
+    const payload = sendErrorMock.mock.calls[0][0] as FrontendTransaction;
+    expect(payload.params).toEqual({ value: "[Truncated]" });
+  });
+
+  it("sends the context that beforeError returns", () => {
+    initErrors({ enabled: true, sampleRate: 1.0 }, [], undefined, (event) => ({
+      ...event,
+      context: { step: event.context?.step },
+    }));
+
+    reportError(new Error("checkout failed with a card"), { step: "payment", cardNumber: "4111" });
+
+    const payload = sendErrorMock.mock.calls[0][0] as FrontendTransaction;
+    expect(payload.params).toEqual({ step: "payment" });
+  });
+
+  it("prunes a context that points back at itself before it sends the params", () => {
+    initErrors({ enabled: true, sampleRate: 1.0 }, []);
+    const controller: Record<string, unknown> = { identifier: "dropdown" };
+    controller.self = controller;
+
+    reportError(new Error("controller failed to send"), controller);
+
+    const payload = sendErrorMock.mock.calls[0][0] as FrontendTransaction;
+    expect(payload.params).toEqual({ identifier: "dropdown", self: "[Circular]" });
   });
 
   it("prunes a context that points back at itself before subscribers see it", () => {

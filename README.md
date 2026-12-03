@@ -99,6 +99,7 @@ function addBreadcrumb(breadcrumb: {
 }): void;
 
 // Report a caught error manually. Used by framework plugins and try/catch blocks.
+// The SDK sends `context` with the error, as its `params`.
 function captureError(error: Error, context?: { componentName?: string; [key: string]: unknown }): void;
 
 // Tear down the SDK: flushes remaining data and stops all collection for the
@@ -162,6 +163,12 @@ by application code after a 500 remains a separate JavaScript error.
 **Cross-origin scripts.** When a script from another origin throws, the browser collapses it to an opaque `"Script error."` with no stack and no location, unless that script is served with `crossorigin="anonymous"` **and** an `Access-Control-Allow-Origin` header. The SDK drops these opaque, unsymbolicatable `"Script error."` entries rather than fill the stream with indistinguishable noise. To capture real errors from third-party/CDN-hosted scripts, add `crossorigin="anonymous"` to those `<script>` tags and ensure the host serves the matching CORS header.
 
 **Non-`Error` rejections.** A rejection carrying anything error-shaped — a `name` and `message`, stack or not — keeps both, so a `DOMException` from an aborted fetch reports as `AbortError` rather than losing its identity. Everything else is JSON-stringified so the detail survives in `message` (`reject({ code: 500 })` stays readable), falling back to the value's own string form and then its class name. Primitives use `String()`.
+
+**Error context.** The second argument of `captureError(error, context)` goes to AppSignal as the `params` of the error. `beforeError` receives it as `context` and can change or remove it. The hook gets your own object and not a copy, so return a new `context` when you remove a value. An empty context sends no `params`.
+
+The SDK sends a copy of the context. The copy keeps objects 4 levels deep, with the context as the first level. It keeps 50 entries in each object or array, and 1000 values in total. A deeper object becomes `[Object]` or `[Array]`, and a value after the 1000th becomes `[Truncated]`. The copy does not shorten a string. When the copy is over 32 KB, the SDK sends `{ "value": "[Truncated]" }` in its place, so that a large context cannot hold back the error. A hidden tab sends the whole error with `sendBeacon`, which takes 64 KB at most.
+
+`captureError` does not report a fetch rejection again when the SDK already reported it as a failed request, so the SDK does not send the context of that call. Add those details in `beforeError`, which receives the request report.
 
 **URL privacy.** The error payload's `environment.url` is scrubbed through `privacy.queryParamsAllowlist`, identically to every other captured URL — raw query params and OAuth fragments never ride along.
 
@@ -298,6 +305,7 @@ Other defaults that round out the privacy posture:
 - **HTTP bodies (request and response) are never captured.** No config exposes them.
 - Console messages truncated at 200 chars.
 - No cookies read or written. The SDK keeps a small set of `appsignal_*` keys in `localStorage` / `sessionStorage` for its own bookkeeping; none of them is a user identifier.
+- The `context` of `captureError` goes out with the error. The SDK does not scrub it, so remove in `beforeError` what must not leave the browser.
 
 **Filtering hooks.** Two early-pipeline callbacks, both run before any buffering:
 
@@ -313,7 +321,7 @@ A subpath export of this package — nothing extra to install. `ErrorBoundary` c
 - `fallback` — React node or render function `(error, reset) => ReactNode`. Shown when an error is caught.
 - `onError` — optional callback `(error, componentStack) => void`. Called before sending to AppSignal.
 
-**Error context:** Each captured error includes `componentName` (parsed from the component stack) and `componentStack` (the full React hierarchy at the time of the error) in the `context` field.
+**Error context:** Each captured error includes `componentName` (parsed from the component stack) and `componentStack` (the full React hierarchy at the time of the error) in the `context` field. The SDK sends this context as the `params` of the error.
 
 **`withErrorBoundary` HOC:** Wraps any component in an `ErrorBoundary`. Same props minus `children`.
 

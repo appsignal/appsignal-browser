@@ -281,7 +281,8 @@ export interface FrontendTransaction extends Partial<ErrorTrace> {
   action: string;
   /** Maps to `BrowserConfig.appVersion`. */
   revision?: string;
-  /** Request details, filtered through beforeError's context field. */
+  /** The error context after `beforeError`, as a pruned copy. Absent when the
+   * context is empty. */
   params?: Record<string, unknown>;
   error: {
     name: string;

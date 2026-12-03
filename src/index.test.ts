@@ -549,6 +549,16 @@ describe("SDK integration", () => {
     expect(crumb.metadata.controller).toEqual({ identifier: "dropdown", self: "[Circular]" });
   });
 
+  it("sends the context of captureError as the params of the error", () => {
+    init({ key: "test-key" });
+
+    captureError(new Error("checkout failed"), { step: "payment", attempt: 2 });
+
+    const errorPayloads = sentPayloads.filter(p => p.url.includes("/errors"));
+    expect(errorPayloads).toHaveLength(1);
+    expect(JSON.parse(errorPayloads[0].body).params).toEqual({ step: "payment", attempt: 2 });
+  });
+
   it("does not throw into host code when a public method fails", () => {
     // The host calls these from its own code paths: a React render, a router
     // effect, a catch block. A failure inside the SDK is the SDK's problem.

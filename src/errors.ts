@@ -10,7 +10,7 @@ import type {
 import { DEFAULT_SERVICE_NAME } from "./types.js";
 import { getSessionContext, getTags } from "./session.js";
 import { addBreadcrumb, getErrorBreadcrumbs } from "./breadcrumbs.js";
-import { sendError } from "./transport.js";
+import { byteSize, sendError } from "./transport.js";
 import { currentRoute } from "./vitals.js";
 import type { RequestResult } from "./network-hook.js";
 import { scrubPageUrl, scrubUrl, safeUrl, globMatch, errorLike, pruneRecordForJson, applyHook, logError, attemptCleanup } from "./utils.js";
@@ -96,6 +96,12 @@ let rateWindowCount = 0;
  * not ask for. The gates that hold it back are windowed, so this matches the
  * longer of them. */
 const SUPPRESSION_HOLD_MS = Math.max(RATE_LIMIT_WINDOW_MS, DEDUPE_WINDOW_MS);
+
+/** A context is host data of any size, and it must not cost the error that
+ * carries it. A hidden tab sends the whole error with `sendBeacon`, which takes
+ * 64 KB, so half of that leaves room for the stack and the breadcrumbs. */
+const MAX_CONTEXT_BYTES = 32 * 1024;
+const CONTEXT_TOO_LARGE = "[Truncated]";
 
 function rateLimited(now: number): boolean {
   if (now - rateWindowStart >= RATE_LIMIT_WINDOW_MS) {
@@ -345,6 +351,13 @@ function handleError(
     app_version: appVersion,
     ...effective,
   };
+  // The hook saw the host's own object. The wire and the subscribers share one
+  // pruned copy, made after the dedupe gate so a suppressed error costs no walk.
+  if (payload.context) {
+    const context = pruneRecordForJson(payload.context);
+    payload.context =
+      byteSize(JSON.stringify(context)) > MAX_CONTEXT_BYTES ? { value: CONTEXT_TOO_LARGE } : context;
+  }
 
   sendError(toFrontendTransaction(payload, trace));
 
@@ -353,12 +366,6 @@ function handleError(
   // so skip it entirely when nobody's listening.
   if (errorListeners.length > 0) {
     payload.session = getSessionContext();
-    // Ordinary JS error context is subscriber-only; request context is also
-    // serialized as params above. Prune the subscriber copy after the hook
-    // and dedupe gate, without mutating the host's original object.
-    if (payload.context) {
-      payload.context = pruneRecordForJson(payload.context);
-    }
     for (const l of errorListeners) {
       try { l(payload); } catch { /* don't break the chain */ }
     }
@@ -383,7 +390,7 @@ function toFrontendTransaction(error: BrowserError, trace?: ErrorTrace): Fronten
     action: currentRoute(),
     revision: error.app_version,
     service_name: serviceName,
-    ...(trace && error.context ? { params: pruneRecordForJson(error.context) } : {}),
+    ...(error.context && Object.keys(error.context).length > 0 ? { params: error.context } : {}),
     error: {
       name: error.error_class || "Error",
       message: error.message,

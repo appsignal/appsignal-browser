@@ -93,7 +93,7 @@ function contentTypeFor(kind: Kind): string {
 
 /** Bytes, not `String.length`: a 3-byte character counts as one UTF-16 unit,
  * so a length check passes a body three times the limit. */
-function byteSize(body: string): number {
+export function byteSize(body: string): number {
   return new Blob([body]).size;
 }
 
