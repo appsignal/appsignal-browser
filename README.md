@@ -53,7 +53,7 @@ interface BrowserConfig {
     sampleRate?: number;           // 0..1, default: 1.0
   };
   breadcrumbs?: {
-    network?: boolean;             // default: true — fetch/XHR breadcrumbs
+    network?: boolean;             // default: true — fetch/XHR and document load breadcrumbs
     console?: boolean;             // default: true — patches warn/error
     clicks?: boolean;              // default: true
     longTasks?: boolean;           // default: true
@@ -302,7 +302,7 @@ Other defaults that round out the privacy posture:
 **Filtering hooks.** Two early-pipeline callbacks, both run before any buffering:
 
 - `beforeError(event) → IncomingError | null` — fires once per error at the SDK's entry point, before the error breadcrumb is added and before dedupe. Mutate to redact `message`/`stack`/etc.; return `null` to drop (no breadcrumb pollution, no dedupe slot consumed). Sync only — a `Promise` return is detected, logged as a `console.error`, and the event is dropped.
-- `beforeBreadcrumb(breadcrumb) → Breadcrumb | null` — fires once per breadcrumb at insertion (network, click, navigation, console, error, manual). Mutate to redact `message`/`data`; return `null` to drop.
+- `beforeBreadcrumb(breadcrumb) → Breadcrumb | null` — fires once per breadcrumb at insertion (network, click, navigation, console, long_task, visibility, connectivity, error, manual). Mutate to redact `message`/`data`; return `null` to drop.
 
 ## React (`@appsignal/browser/react`)
 
