@@ -664,25 +664,6 @@ describe("pruneForJson", () => {
     expect(pruneForJson({ data: bare })).toEqual({ data: { step: "payment" } });
   });
 
-  it("repairs a string that ends in half of an emoji", () => {
-    const cut = "Thanks, it works now 👍".slice(0, -1);
-
-    expect(pruneForJson({ comment: cut })).toEqual({ comment: "Thanks, it works now \uFFFD" });
-  });
-
-  it("repairs half of an emoji in a browser without toWellFormed, and in a key", () => {
-    const prototype = String.prototype as { toWellFormed?: () => string };
-    const original = prototype.toWellFormed;
-    prototype.toWellFormed = undefined;
-    try {
-      const cut = "ok 👍".slice(0, -1);
-
-      expect(pruneForJson({ [cut]: `${cut} and 👍` })).toEqual({ "ok \uFFFD": "ok \uFFFD and 👍" });
-    } finally {
-      prototype.toWellFormed = original;
-    }
-  });
-
   it("stays marked as its own log line when a host wrapper makes it log again", () => {
     const seen: boolean[] = [];
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {

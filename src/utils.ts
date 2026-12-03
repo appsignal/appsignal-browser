@@ -116,17 +116,6 @@ function classMarker(object: object): string {
   return `[${typeof name === "string" && name ? name : "Object"}]`;
 }
 
-/** Half of an emoji, left by a cut, serializes to an escape that a strict JSON
- * parser refuses, and the server then loses the whole payload. */
-export function wellFormed(text: string): string {
-  const candidate = text as string & { toWellFormed?: () => string };
-  if (typeof candidate.toWellFormed === "function") return candidate.toWellFormed();
-  // A full pair matches first and stays. What is left is half of one.
-  return text.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF]/g, (match) =>
-    match.length === 2 ? match : "\uFFFD",
-  );
-}
-
 function copyValue(value: unknown, depth: number, ancestors: object[], budget: NodeBudget): unknown {
   // Every copied value costs a node, leaves included. Charging containers
   // alone would leave the real bound at MAX_JSON_NODES × MAX_JSON_ENTRIES.
@@ -136,8 +125,7 @@ function copyValue(value: unknown, depth: number, ancestors: object[], budget: N
   if (value === null) return null;
 
   const type = typeof value;
-  if (type === "string") return wellFormed(value as string);
-  if (type === "number" || type === "boolean") return value;
+  if (type === "string" || type === "number" || type === "boolean") return value;
   if (type === "bigint") return String(value);
   if (type !== "object") return undefined;
 
@@ -168,7 +156,7 @@ function copyValue(value: unknown, depth: number, ancestors: object[], budget: N
     if (!isPlainObject(object)) {
       // An error in host data is there for its text, which is not enumerable.
       const error = errorLike(object);
-      return error ? { name: error.name, message: wellFormed(error.message) } : classMarker(object);
+      return error ? { name: error.name, message: error.message } : classMarker(object);
     }
 
     const copy: Record<string, unknown> = {};
@@ -185,7 +173,7 @@ function copyValue(value: unknown, depth: number, ancestors: object[], budget: N
       }
       const safe = copyValue(entry, depth + 1, ancestors, budget);
       if (safe === undefined) continue;
-      copy[wellFormed(key)] = safe;
+      copy[key] = safe;
       entries++;
     }
     return copy;

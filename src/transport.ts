@@ -1,5 +1,5 @@
 import type { EventPayload, FrontendTransaction, ReplayChunk } from "./types.js";
-import { logError, attemptCleanup, wellFormed } from "./utils.js";
+import { logError, attemptCleanup } from "./utils.js";
 import { fetchPastHook } from "./network-hook.js";
 import { onConnectivityChange } from "./lifecycle.js";
 import { SDK_VERSION } from "./version.js";
@@ -97,28 +97,31 @@ export function byteSize(body: string): number {
   return new Blob([body]).size;
 }
 
+/** The SDK cuts page text at a fixed length, so a click label or a console line
+ * can end in half of an emoji, and a host can pass such a string or key too.
+ * `JSON.stringify` writes that half as an escape, a strict JSON parser refuses
+ * it, and the server loses the whole payload. A full pair is never an escape,
+ * so each such escape is a half. An escaped backslash matches first and stays:
+ * the text after it is not an escape. */
+function repairHalfPairs(body: string): string {
+  return body.replace(/\\\\|\\ud[89a-f][0-9a-f]{2}/gi, (match) => (match === "\\\\" ? match : "\\ufffd"));
+}
+
 /** Serialize a payload without letting the failure reach host code. `pruneForJson`
  * prunes host values at capture, so a throw here means one got past it. A
  * dropped payload is bad. A throw out of `sendError` into the caller of
  * `captureError` is worse. */
-function serialize(payload: unknown, replacer?: (key: string, value: unknown) => unknown): string | null {
+function serialize(payload: unknown): string | null {
   try {
-    return JSON.stringify(payload, replacer);
+    return repairHalfPairs(JSON.stringify(payload));
   } catch (error) {
     logError("payload could not be serialized; dropped", error);
     return null;
   }
 }
 
-/** The SDK cuts page text at a fixed length, so a click label or a console line
- * can end in half of an emoji, and the host can pass such a string too. One of
- * them makes the server refuse the whole payload. */
-function repairStrings(_key: string, value: unknown): unknown {
-  return typeof value === "string" ? wellFormed(value) : value;
-}
-
 export function sendError(payload: FrontendTransaction): void {
-  const body = serialize(payload, repairStrings);
+  const body = serialize(payload);
   // Mid-unload (visibility hidden), the fetch is at risk of cancellation —
   // navigating away aborts in-flight requests. sendBeacon survives unload.
   if (typeof document !== "undefined" && document.visibilityState === "hidden") {
@@ -129,7 +132,7 @@ export function sendError(payload: FrontendTransaction): void {
 }
 
 export function sendEvents(payload: EventPayload): void {
-  send(serialize(payload, repairStrings), "events");
+  send(serialize(payload), "events");
 }
 
 export function sendReplayChunk(payload: ReplayChunk, useBeacon = false): void {
@@ -144,7 +147,7 @@ export function sendReplayChunk(payload: ReplayChunk, useBeacon = false): void {
 /** Flush events via sendBeacon for pagehide/visibility-hidden. A body over the
  * beacon cap goes to the retry queue. */
 export function sendBeaconEvents(payload: EventPayload): void {
-  flushOnUnload(serialize(payload, repairStrings), "events");
+  flushOnUnload(serialize(payload), "events");
 }
 
 /** Send during unload via sendBeacon. What the beacon cannot take goes to the

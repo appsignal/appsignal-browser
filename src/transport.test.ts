@@ -189,6 +189,43 @@ describe("transport", () => {
     expect(JSON.parse(body).breadcrumbs[0].message).toBe("a label \uFFFD");
   });
 
+  it("repairs half of an emoji in a key", () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response());
+    const payload = errorPayload();
+    payload.tags = { ["plan 👍".slice(0, -1)]: "pro" };
+
+    sendError(payload);
+
+    const body = fetchSpy.mock.calls[0][1]?.body as string;
+    expect(body).not.toMatch(/\\ud[89a-f][0-9a-f]{2}/i);
+    expect(JSON.parse(body).tags).toEqual({ "plan \uFFFD": "pro" });
+  });
+
+  it("keeps text that only looks like an escape, and a full emoji", () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response());
+    const message = "the text \\ud83d and a path C:\\\\ud83d and 👍";
+
+    sendError(errorPayload(message));
+
+    const body = fetchSpy.mock.calls[0][1]?.body as string;
+    expect(JSON.parse(body).error.message).toBe(message);
+  });
+
+  it("repairs half of an emoji in a replay chunk", () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response());
+
+    sendReplayChunk({
+      type: "replay",
+      session_id: "s",
+      tab_id: "t",
+      chunk_index: 0,
+      events: [{ text: "page text 👍".slice(0, -1) }],
+    });
+
+    const body = fetchSpy.mock.calls[0][1]?.body as string;
+    expect(body).not.toMatch(/\\ud[89a-f][0-9a-f]{2}/i);
+  });
+
   it("repairs half of an emoji in an events payload", () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response());
 
