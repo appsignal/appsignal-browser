@@ -101,7 +101,7 @@ const SUPPRESSION_HOLD_MS = Math.max(RATE_LIMIT_WINDOW_MS, DEDUPE_WINDOW_MS);
  * carries it. A hidden tab sends the whole error with `sendBeacon`, which takes
  * 64 KB, so half of that leaves room for the stack and the breadcrumbs. */
 const MAX_CONTEXT_BYTES = 32 * 1024;
-const CONTEXT_TOO_LARGE = "[Truncated]";
+const CONTEXT_TOO_LARGE = `[Truncated: over ${MAX_CONTEXT_BYTES / 1024} KB]`;
 
 function rateLimited(now: number): boolean {
   if (now - rateWindowStart >= RATE_LIMIT_WINDOW_MS) {

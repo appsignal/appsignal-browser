@@ -789,7 +789,7 @@ describe("errors", () => {
 
     const payload = sendErrorMock.mock.calls[0][0] as FrontendTransaction;
     expect(payload.error.message).toBe("checkout failed with a large context");
-    expect(payload.params).toEqual({ value: "[Truncated]" });
+    expect(payload.params).toEqual({ value: "[Truncated: over 32 KB]" });
   });
 
   it("keeps a context under 32 KB", () => {
@@ -808,7 +808,7 @@ describe("errors", () => {
     reportError(new Error("checkout failed with euro signs"), { response: "€".repeat(12_000) });
 
     const payload = sendErrorMock.mock.calls[0][0] as FrontendTransaction;
-    expect(payload.params).toEqual({ value: "[Truncated]" });
+    expect(payload.params).toEqual({ value: "[Truncated: over 32 KB]" });
   });
 
   it("sends the context that beforeError returns", () => {
