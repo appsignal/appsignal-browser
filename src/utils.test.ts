@@ -646,6 +646,21 @@ describe("pruneForJson", () => {
     });
   });
 
+  it("keeps only the name and the message of an error that has toJSON", () => {
+    // An Axios error has a toJSON that returns the request config, with the
+    // request body.
+    class HttpClientError extends Error {
+      config = { url: "/login", data: '{"password":"hunter2"}' };
+      toJSON(): unknown {
+        return { name: "HttpClientError", message: this.message, config: this.config };
+      }
+    }
+
+    expect(pruneForJson({ cause: new HttpClientError("Request failed with status code 500") })).toEqual({
+      cause: { name: "Error", message: "Request failed with status code 500" },
+    });
+  });
+
   it("keeps a plain object of another frame", () => {
     const frame = document.createElement("iframe");
     document.body.append(frame);

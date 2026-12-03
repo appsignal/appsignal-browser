@@ -697,6 +697,20 @@ describe("breadcrumbs", () => {
       expect(getSnapshot().filter((b) => b.category === "console")).toEqual([]);
     });
 
+    it("keeps a log line of the SDK out when the host sends console.error to console.warn", () => {
+      initBreadcrumbs(
+        { ...defaultBreadcrumbConfig, console: true },
+        ["http://localhost/ingest/browser"],
+      );
+      const patched = console.error;
+      console.error = (...args: unknown[]) => console.warn(...args);
+
+      logError("beforeError threw", new Error("bad context 4111"));
+      console.error = patched;
+
+      expect(getSnapshot().filter((b) => b.category === "console")).toEqual([]);
+    });
+
     it("records a host line that starts with the prefix of the SDK", () => {
       initBreadcrumbs(
         { ...defaultBreadcrumbConfig, console: true },

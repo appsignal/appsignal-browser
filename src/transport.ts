@@ -21,7 +21,7 @@ type Kind = "events" | "error";
 // Chromium-enforced cap on `sendBeacon` bodies. `fetch({keepalive:true})` has
 // the same cap, so a fallback to keepalive gives nothing. A body over the cap
 // goes to the retry queue.
-const BEACON_MAX_BYTES = 64 * 1024;
+export const BEACON_MAX_BYTES = 64 * 1024;
 // The only Content-Type a beacon can carry cross-origin. See flushOnUnload.
 const BEACON_CONTENT_TYPE = "text/plain";
 // Match the server's DefaultBodyLimit in crates/ingest/src/lib.rs. Replay

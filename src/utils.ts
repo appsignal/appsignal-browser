@@ -138,6 +138,13 @@ function copyValue(value: unknown, depth: number, ancestors: object[], budget: N
   try {
     if (depth >= MAX_JSON_DEPTH) return Array.isArray(object) ? "[Array]" : "[Object]";
 
+    // An error in host data is there for its text, which is not enumerable.
+    // It comes before `toJSON`: the one of an Axios error returns the request
+    // config, with the request body.
+    const isData = Array.isArray(object) || isPlainObject(object);
+    const error = isData ? undefined : errorLike(object);
+    if (error) return { name: error.name, message: error.message };
+
     // `JSON.stringify` asks for `toJSON` first, so honour it: a Date, a Luxon
     // DateTime or a Moment keeps the string the host used to see, instead of
     // its internal fields. An invalid Date answers `null` here, where
@@ -153,11 +160,7 @@ function copyValue(value: unknown, depth: number, ancestors: object[], budget: N
         .map((entry) => copyValue(entry, depth + 1, ancestors, budget));
     }
 
-    if (!isPlainObject(object)) {
-      // An error in host data is there for its text, which is not enumerable.
-      const error = errorLike(object);
-      return error ? { name: error.name, message: error.message } : classMarker(object);
-    }
+    if (!isData) return classMarker(object);
 
     const copy: Record<string, unknown> = {};
     let entries = 0;
@@ -253,15 +256,20 @@ export function attemptCleanup(name: string, fn: () => void): boolean {
 
 /** Run a host hook. A null return drops the value. A throwing hook is a bug in
  * host code, and must break neither the SDK nor the call it came from, so a
- * throw is a passthrough. Used for beforeBreadcrumb. */
-export function applyHook<T>(hook: ((value: T) => T | null) | undefined, value: T): T | null {
+ * throw is a passthrough, unless `onThrow` gives another answer. Shared by
+ * beforeError and beforeBreadcrumb. */
+export function applyHook<T>(
+  hook: ((value: T) => T | null) | undefined,
+  value: T,
+  onThrow?: (value: T, error: unknown) => T | null,
+): T | null {
   // Hot path: every network request, click and console call reaches this.
   // Skip the call entirely when no hook is configured.
   if (!hook) return value;
   try {
     return hook(value);
-  } catch {
-    return value;
+  } catch (error) {
+    return onThrow ? onThrow(value, error) : value;
   }
 }
 

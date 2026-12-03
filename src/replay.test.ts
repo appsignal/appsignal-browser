@@ -5,7 +5,8 @@ import type { ReplayConfig } from "./types.js";
 import { DEFAULT_REPLAY_CONFIG } from "./types.js";
 
 // Mock transport to capture sent chunks
-vi.mock("./transport.js", () => ({
+vi.mock("./transport.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./transport.js")>()),
   sendReplayChunk: vi.fn(),
 }));
 

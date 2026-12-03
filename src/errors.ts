@@ -10,10 +10,10 @@ import type {
 import { DEFAULT_SERVICE_NAME } from "./types.js";
 import { getSessionContext, getTags } from "./session.js";
 import { addBreadcrumb, getErrorBreadcrumbs } from "./breadcrumbs.js";
-import { byteSize, sendError } from "./transport.js";
+import { BEACON_MAX_BYTES, byteSize, sendError } from "./transport.js";
 import { currentRoute } from "./vitals.js";
 import type { RequestResult } from "./network-hook.js";
-import { scrubPageUrl, scrubUrl, safeUrl, globMatch, errorLike, pruneRecordForJson, logError, isOwnLogLine, attemptCleanup } from "./utils.js";
+import { scrubPageUrl, scrubUrl, safeUrl, globMatch, errorLike, pruneRecordForJson, applyHook, logError, isOwnLogLine, attemptCleanup } from "./utils.js";
 
 // Subscribers fired after an error has cleared every gate (sample_rate,
 // beforeError, dedupe) and been handed to transport. Other modules
@@ -97,15 +97,26 @@ let rateWindowCount = 0;
  * longer of them. */
 const SUPPRESSION_HOLD_MS = Math.max(RATE_LIMIT_WINDOW_MS, DEDUPE_WINDOW_MS);
 
-/** A context is host data of any size, and it must not cost the error that
- * carries it. A hidden tab sends the whole error with `sendBeacon`, which takes
- * 64 KB, so half of that leaves room for the stack and the breadcrumbs. */
-const MAX_CONTEXT_BYTES = 32 * 1024;
+/** A context is host data of any size. A hidden tab sends the whole error with
+ * `sendBeacon`, so half of its limit leaves room for the stack and the
+ * breadcrumbs. */
+const MAX_CONTEXT_BYTES = BEACON_MAX_BYTES / 2;
 
 /** A broken hook fails for each error. One line tells the host, and a host
  * that reports its console lines gets nothing more to report. */
 let hasLoggedHookFailure = false;
 const CONTEXT_TOO_LARGE = `[Truncated: over ${MAX_CONTEXT_BYTES / 1024} KB]`;
+
+/** For a `beforeError` hook that throws. A bug in host code must not lose the
+ * error. The hook is where the host redacts, and what it meant to remove is
+ * unknown now, so the context stays behind. */
+function withoutContext(incoming: IncomingError, error: unknown): IncomingError {
+  if (!hasLoggedHookFailure) {
+    hasLoggedHookFailure = true;
+    logError("beforeError threw; errors go out without their context", error);
+  }
+  return { ...incoming, context: undefined };
+}
 
 function rateLimited(now: number): boolean {
   if (now - rateWindowStart >= RATE_LIMIT_WINDOW_MS) {
@@ -319,21 +330,7 @@ function handleError(
     context,
   };
   // A null return drops the error: no breadcrumb, no dedupe slot, no send.
-  let hookResult: IncomingError | null = incoming;
-  if (beforeErrorHook) {
-    try {
-      hookResult = beforeErrorHook(incoming);
-    } catch (error) {
-      // A bug in host code must not lose the error. The hook is where the host
-      // redacts, and what it meant to remove is unknown now, so the context
-      // stays behind.
-      if (!hasLoggedHookFailure) {
-        hasLoggedHookFailure = true;
-        logError("beforeError threw; errors go out without their context", error);
-      }
-      hookResult = { ...incoming, context: undefined };
-    }
-  }
+  const hookResult = applyHook(beforeErrorHook, incoming, withoutContext);
 
   // beforeError is sync only. A Promise return would otherwise pass the
   // truthy check and the SDK would proceed treating the Promise as fields —
