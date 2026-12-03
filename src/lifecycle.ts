@@ -66,9 +66,8 @@ function ensureInstalled(): void {
   };
   window.addEventListener("pagehide", pageHideHandler as EventListener);
 
-  // Loop over a copy: the transport unsubscribes from inside its listener.
   const notifyConnectivity = (state: ConnectivityState) => () => {
-    for (const l of [...connectivityListeners]) {
+    for (const l of connectivityListeners) {
       try { l(state); } catch { /* don't break the chain */ }
     }
   };

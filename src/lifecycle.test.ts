@@ -79,14 +79,29 @@ describe("lifecycle", () => {
     expect(seen).toEqual(["a:offline", "b:offline", "a:online", "b:online"]);
   });
 
-  it("still calls the next subscriber when one unsubscribes itself", () => {
+  it("calls the next connectivity subscriber when one throws", () => {
     const next = vi.fn();
-    const off = onConnectivityChange(() => off());
+    onConnectivityChange(() => {
+      throw new Error("subscriber failed");
+    });
     onConnectivityChange(next);
 
     window.dispatchEvent(new Event("online"));
 
     expect(next).toHaveBeenCalledWith("online");
+  });
+
+  it("forgets the connectivity subscribers on destroy", () => {
+    const before = vi.fn();
+    const after = vi.fn();
+    onConnectivityChange(before);
+    destroyLifecycle();
+    onConnectivityChange(after);
+
+    window.dispatchEvent(new Event("online"));
+
+    expect(before).not.toHaveBeenCalled();
+    expect(after).toHaveBeenCalledWith("online");
   });
 
   it("detaches the online and offline listeners on destroy", () => {

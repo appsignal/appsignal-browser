@@ -1,7 +1,7 @@
 // Offline → online recovery. While offline, transport.send sees
 // !navigator.onLine and enqueues instead of fetching (transport.ts:124-127).
 // When the browser comes back online, the `online` listener fires
-// flushOnline → drainQueue → doFetch for every queued payload
+// drainQueue → doFetch for every queued payload
 // (transport.ts:146-184). Network-flaky users (mobile, transit) hit this
 // constantly; a regression would silently drop data they generated while
 // disconnected.

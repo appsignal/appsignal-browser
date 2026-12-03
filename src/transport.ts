@@ -52,6 +52,10 @@ const pendingRetries = new Set<ReturnType<typeof setTimeout>>();
 export function initTransport(endpoint: string, key: string): void {
   baseEndpoint = endpoint.replace(/\/$/, "");
   ingestionKey = key;
+  stopOnlineListener?.();
+  stopOnlineListener = onConnectivityChange((state) => {
+    if (state === "online") drainQueue();
+  });
 }
 
 /** Stop the periodic retry drain, cancel in-flight retry timers, and detach
@@ -65,11 +69,8 @@ export function destroyTransport(): void {
   }
   for (const t of pendingRetries) attemptCleanup("retry timer", () => clearTimeout(t));
   pendingRetries.clear();
-  if (stopOnlineListener) {
-    const stop = stopOnlineListener;
-    stopOnlineListener = null;
-    attemptCleanup("online listener", stop);
-  }
+  stopOnlineListener?.();
+  stopOnlineListener = null;
   retryQueue = [];
   retryQueueBytes = 0;
   baseEndpoint = "";
@@ -192,21 +193,7 @@ function enqueue(body: string, kind: Kind): void {
   }
   retryQueue.push({ body, kind });
   retryQueueBytes += bytes;
-  startOnlineListener();
   scheduleRetryDrain();
-}
-
-function startOnlineListener(): void {
-  if (stopOnlineListener) return;
-  stopOnlineListener = onConnectivityChange((state) => {
-    if (state === "online") flushOnline();
-  });
-}
-
-function flushOnline(): void {
-  stopOnlineListener?.();
-  stopOnlineListener = null;
-  drainQueue();
 }
 
 // Periodic drain so queued payloads recover from server outages that
