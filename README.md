@@ -310,7 +310,7 @@ Other defaults that round out the privacy posture:
 **Filtering hooks.** Two early-pipeline callbacks, both run before any buffering:
 
 - `beforeError(event) → IncomingError | null` — fires once per error at the SDK's entry point, before the error breadcrumb is added and before dedupe. Mutate to redact `message`/`stack`/etc.; return `null` to drop (no breadcrumb pollution, no dedupe slot consumed). Sync only — a `Promise` return is detected, logged as a `console.error`, and the event is dropped.
-- `beforeBreadcrumb(breadcrumb) → Breadcrumb | null` — fires once per breadcrumb at insertion (network, click, navigation, console, long_task, visibility, connectivity, error, manual). Mutate to redact `message`/`data`; return `null` to drop.
+- `beforeBreadcrumb(breadcrumb) → Breadcrumb | null` — fires once per breadcrumb at insertion (network, click, navigation, console, long_task, visibility, connectivity, error, manual). Mutate to redact `message`/`data`; return `null` to drop. When the hook throws, the SDK keeps the time and the category of that breadcrumb, replaces its message with `[Removed: beforeBreadcrumb failed]` and removes its data. It logs the failure for the first such breadcrumb after `init` only.
 
 ## React (`@appsignal/browser/react`)
 

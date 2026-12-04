@@ -32,7 +32,8 @@ export interface BrowserConfig {
    * null to drop it — the breadcrumb never enters the buffer and ships in
    * neither error payloads nor periodic events payloads. Mutate to redact
    * (PII in messages, sensitive data fields). Runs on the page's hot path;
-   * keep it cheap. */
+   * keep it cheap. When the hook throws, the SDK keeps the time and the
+   * category of that breadcrumb, and removes its message and its data. */
   beforeBreadcrumb?: (breadcrumb: Breadcrumb) => Breadcrumb | null;
   /** URL patterns to propagate trace context to. Matching fetch/XHR requests
    * get a `traceparent` and a `tracestate` header, and also report HTTP 5xx

@@ -243,19 +243,33 @@ describe("breadcrumbs", () => {
       expect(hook).toHaveBeenCalledTimes(3);
     });
 
-    it("treats a throwing callback as passthrough", () => {
-      // A bug in user code shouldn't silently eat every breadcrumb. Passthrough
-      // is safer than drop: the SDK keeps recording even if the host's hook
-      // has a latent regression.
+    it("keeps only the time and the category when the callback throws, and logs the failure once", () => {
+      // The hook is where the host redacts. When it fails, the SDK cannot know
+      // what the host meant to remove.
+      destroyBreadcrumbs();
+      const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
       const hook = vi.fn(() => {
         throw new Error("user bug");
       });
       setup(hook);
 
-      addBreadcrumb({ timestamp: 1, category: "test", message: "survives" });
+      addBreadcrumb({
+        timestamp: 1,
+        category: "network",
+        message: "GET /orders?token=secret",
+        data: { url: "/orders?token=secret" },
+      });
+      addManualBreadcrumb({ category: "checkout", message: "card 4111", data: { card: "4111" } });
 
-      expect(hook).toHaveBeenCalled();
-      expect(getSnapshot()).toHaveLength(1);
+      const marked = [
+        { timestamp: 1, category: "network", message: "[Removed: beforeBreadcrumb failed]" },
+        { timestamp: expect.any(Number), category: "checkout", message: "[Removed: beforeBreadcrumb failed]" },
+      ];
+      expect(getSnapshot()).toEqual(marked);
+      expect(getErrorBreadcrumbs()).toEqual(marked);
+      expect(consoleError).toHaveBeenCalledTimes(1);
+      destroyBreadcrumbs();
+      consoleError.mockRestore();
     });
   });
 
