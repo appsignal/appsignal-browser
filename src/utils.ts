@@ -303,6 +303,99 @@ function stripHashRouteTrailingSlash(hashRoute: string): string {
     : stripTrailingSlash(hashRoute.slice(0, queryStart)) + hashRoute.slice(queryStart);
 }
 
+interface PathRule {
+  host: string | null;
+  segments: string[];
+  route: string;
+}
+
+let pathRules: PathRule[] = [];
+
+/** A pattern is `/literal/:name/*` with an optional final `**`, and an
+ * optional host before its first slash. An empty segment or a `**` before the
+ * end makes it invalid. */
+function compilePathRule(pattern: string): PathRule | null {
+  const slash = pattern.indexOf("/");
+  if (slash === -1) return null;
+  const route = stripTrailingSlash(pattern.slice(slash));
+  const segments = route.split("/").slice(1);
+  const isValid = segments.every(
+    (segment, index) =>
+      segment !== "" && segment !== ":" && (segment !== "**" || index === segments.length - 1),
+  );
+  if (!isValid) return null;
+  return { host: slash === 0 ? null : pattern.slice(0, slash).toLowerCase(), segments, route };
+}
+
+/** Set the `privacy.redactPaths` patterns. An invalid pattern is skipped and
+ * logged, so the others still apply. */
+export function setPathRedactions(patterns: string[]): void {
+  pathRules = [];
+  for (const pattern of patterns) {
+    const rule = compilePathRule(pattern);
+    if (rule) {
+      pathRules.push(rule);
+    } else {
+      logError(`redactPaths: skipped the invalid pattern "${pattern}"`);
+    }
+  }
+}
+
+function redactSegments(rule: PathRule, parts: string[]): string[] | null {
+  const isOpenEnded = rule.segments[rule.segments.length - 1] === "**";
+  const fixedCount = isOpenEnded ? rule.segments.length - 1 : rule.segments.length;
+  if (isOpenEnded ? parts.length < fixedCount : parts.length !== fixedCount) return null;
+
+  const redacted = [...parts];
+  for (let index = 0; index < fixedCount; index++) {
+    const segment = rule.segments[index];
+    const part = parts[index];
+    if (part === "") return null;
+    if (segment.startsWith(":")) {
+      redacted[index] = segment;
+    } else if (segment !== "*" && segment !== part) {
+      return null;
+    }
+  }
+  return redacted;
+}
+
+function matchPathRule(host: string, path: string): { path: string; route: string } | null {
+  if (pathRules.length === 0 || !path.startsWith("/")) return null;
+  const hasTrailingSlash = path.length > 1 && path.endsWith("/");
+  const parts = (hasTrailingSlash ? path.slice(0, -1) : path).split("/").slice(1);
+  const lowerHost = host.toLowerCase();
+
+  for (const rule of pathRules) {
+    if (rule.host !== null && rule.host !== lowerHost) continue;
+    const redacted = redactSegments(rule, parts);
+    if (redacted) {
+      return { path: `/${redacted.join("/")}${hasTrailingSlash ? "/" : ""}`, route: rule.route };
+    }
+  }
+  return null;
+}
+
+function redactPath(host: string, path: string): string {
+  return matchPathRule(host, path)?.path ?? path;
+}
+
+/** The `redactPaths` pattern that matches the page, for use as its route when
+ * the host has set no template. */
+export function redactedPageRoute(): string | null {
+  return matchPathRule(location.host, location.pathname)?.route ?? null;
+}
+
+/** A hash route (`#/invite/abc?x=1`, `#!/invite/abc`) gets the same path
+ * redaction as the pathname. */
+function redactHashRoute(host: string, hash: string): string {
+  const prefix = hash.startsWith("!") ? "!" : "";
+  const route = hash.slice(prefix.length);
+  const queryStart = route.indexOf("?");
+  const path = queryStart === -1 ? route : route.slice(0, queryStart);
+  return prefix + redactPath(host, path) + route.slice(path.length);
+}
+
 /** Scrub a URL by applying an allowlist of query-param keys to both `?query`
  * and the `#fragment` (when the fragment looks like `k=v&k=v` rather than a
  * route or anchor).
@@ -311,7 +404,8 @@ function stripHashRouteTrailingSlash(hashRoute: string): string {
  *
  * Fragment heuristic:
  *  - no `=` → opaque (anchor) → preserved verbatim
- *  - starts with `/` or `!/` → hash route, maybe with embedded query → preserved verbatim
+ *  - starts with `/` or `!/` → hash route, maybe with embedded query → only
+ *    `redactPaths` applies, to its path
  *  - a `?` before the first `=` → route with a query (`#inbox?tab=a`) → route
  *    preserved, allowlist applied to the query
  *  - otherwise → query-like (e.g. OAuth implicit `#access_token=...`) → allowlist applied
@@ -338,7 +432,9 @@ export function scrubUrl(url: string, allowlist: string[]): string {
     const rawHash = parsed.hash.slice(1);
     let hashOut = "";
     if (rawHash) {
-      if (!rawHash.includes("=") || rawHash.startsWith("/") || rawHash.startsWith("!/")) {
+      if (rawHash.startsWith("/") || rawHash.startsWith("!/")) {
+        hashOut = `#${redactHashRoute(parsed.host, rawHash)}`;
+      } else if (!rawHash.includes("=")) {
         hashOut = `#${rawHash}`;
       } else {
         const queryStart = rawHash.indexOf("?");
@@ -351,7 +447,7 @@ export function scrubUrl(url: string, allowlist: string[]): string {
       }
     }
 
-    return parsed.origin + parsed.pathname + (qs ? `?${qs}` : "") + hashOut;
+    return parsed.origin + redactPath(parsed.host, parsed.pathname) + (qs ? `?${qs}` : "") + hashOut;
   } catch {
     return url;
   }

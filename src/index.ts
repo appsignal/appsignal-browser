@@ -9,7 +9,7 @@ import { initTransport, sendEvents, sendBeaconEvents, destroyTransport, EVENTS_P
 import { initTracing, destroyTracing } from "./tracing.js";
 import { initNetworkHook, destroyNetworkHook, onAfterRequest } from "./network-hook.js";
 import { onVisibilityChange, onPageHide, destroyLifecycle } from "./lifecycle.js";
-import { logError, attemptCleanup } from "./utils.js";
+import { logError, attemptCleanup, setPathRedactions } from "./utils.js";
 
 export type { BrowserConfig } from "./types.js";
 
@@ -208,6 +208,7 @@ function resolveEndpoint(config: BrowserConfig): string {
 function startCollection(endpoint: string): void {
   const cfg = resolved!;
 
+  setPathRedactions(cfg.privacy.redactPaths);
   initSession(cfg.session.inactivityTimeoutMs, cfg.privacy.queryParamsAllowlist);
   // Patch fetch/XHR once. Breadcrumbs and tracing both subscribe to the
   // hook instead of patching independently — that's what made destroy order
@@ -304,6 +305,7 @@ function stopCollection(): void {
   attemptCleanup("errors", destroyErrors);
   attemptCleanup("vitals", destroyVitals);
   attemptCleanup("network hook", destroyNetworkHook);
+  attemptCleanup("path redactions", () => setPathRedactions([]));
 
   if (flushTimer) {
     const timer = flushTimer;

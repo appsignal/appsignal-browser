@@ -11,6 +11,7 @@ import * as breadcrumbs from "./breadcrumbs.js";
 import * as session from "./session.js";
 import { setRouteTemplate } from "./vitals.js";
 import type { Breadcrumb, FrontendTransaction, IncomingError } from "./types.js";
+import { setPathRedactions } from "./utils.js";
 
 vi.mock("./transport.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./transport.js")>()),
@@ -482,6 +483,18 @@ describe("errors", () => {
 
       const payload = sendErrorMock.mock.calls[0][0] as FrontendTransaction;
       expect(payload.environment.url).toBe("https://app.example.com/checkout");
+    });
+
+    it("redacts the path, and groups by the pattern when no template is set", () => {
+      setLocation("https://app.example.com/invite/s3cr3t?token=secret");
+      setPathRedactions(["/invite/:token"]);
+      initErrors({ enabled: true, sampleRate: 1.0 }, []);
+      fireError("boom");
+      setPathRedactions([]);
+
+      const payload = sendErrorMock.mock.calls[0][0] as FrontendTransaction;
+      expect(payload.environment.url).toBe("https://app.example.com/invite/:token");
+      expect(payload.action).toBe("/invite/:token");
     });
   });
 

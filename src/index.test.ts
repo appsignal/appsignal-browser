@@ -598,6 +598,19 @@ describe("SDK integration", () => {
     consoleError.mockRestore();
   });
 
+  it("redacts the page path of an error with privacy.redactPaths", () => {
+    history.pushState(null, "", "/invite/s3cr3t");
+    init({ key: "test-key", privacy: { redactPaths: ["/invite/:token"] } });
+
+    captureError(new Error("invite failed"));
+    history.pushState(null, "", "/");
+
+    const errorPayloads = sentPayloads.filter(p => p.url.includes("/errors"));
+    expect(errorPayloads).toHaveLength(1);
+    expect(errorPayloads[0].body).not.toContain("s3cr3t");
+    expect(JSON.parse(errorPayloads[0].body).action).toBe("/invite/:token");
+  });
+
   it("sends the context of captureError as the params of the error", () => {
     init({ key: "test-key" });
 

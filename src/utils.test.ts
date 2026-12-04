@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
-import { storage, resetStorageFallback, seededRandom, scrubPageUrl, scrubUrl, uuidv4, uuidv7, pruneForJson, pruneRecordForJson, logError, isOwnLogLine, attemptCleanup } from "./utils.js";
+import { storage, resetStorageFallback, seededRandom, scrubPageUrl, scrubUrl, setPathRedactions, uuidv4, uuidv7, pruneForJson, pruneRecordForJson, logError, isOwnLogLine, attemptCleanup } from "./utils.js";
 
 describe("logError", () => {
   afterEach(() => {
@@ -414,6 +414,96 @@ describe("scrubPageUrl", () => {
 
   it("does not invent a page out of an empty string", () => {
     expect(scrubPageUrl("", [])).toBe("");
+  });
+});
+
+describe("redactPaths", () => {
+  afterEach(() => {
+    setPathRedactions([]);
+    vi.restoreAllMocks();
+  });
+
+  it("sends each :name segment as its name and keeps the rest of the path after **", () => {
+    setPathRedactions(["/measurements/:uuid/:token/:locale/**"]);
+
+    expect(scrubUrl("https://app.com/measurements/7f3c/s3cr3t/en/step/2", [])).toBe(
+      "https://app.com/measurements/:uuid/:token/:locale/step/2",
+    );
+  });
+
+  it("matches a path only with the same number of segments", () => {
+    setPathRedactions(["/invite/:token"]);
+
+    expect(scrubUrl("https://app.com/invite/abc", [])).toBe("https://app.com/invite/:token");
+    expect(scrubUrl("https://app.com/invite/abc/accept", [])).toBe("https://app.com/invite/abc/accept");
+    expect(scrubUrl("https://app.com/invite", [])).toBe("https://app.com/invite");
+  });
+
+  it("lets a final ** match nothing", () => {
+    setPathRedactions(["/invite/:token/**"]);
+
+    expect(scrubUrl("https://app.com/invite/abc", [])).toBe("https://app.com/invite/:token");
+  });
+
+  it("matches a literal segment only when it is equal", () => {
+    setPathRedactions(["/invite/:token"]);
+
+    expect(scrubUrl("https://app.com/Invite/abc", [])).toBe("https://app.com/Invite/abc");
+  });
+
+  it("keeps a * segment and the trailing slash", () => {
+    setPathRedactions(["/teams/*/invite/:token"]);
+
+    expect(scrubUrl("https://app.com/teams/acme/invite/abc/", [])).toBe(
+      "https://app.com/teams/acme/invite/:token/",
+    );
+  });
+
+  it("matches a pattern with a host on that host only", () => {
+    setPathRedactions(["api.example.com/v1/sessions/:token/**"]);
+
+    expect(scrubUrl("https://api.example.com/v1/sessions/abc/answers", [])).toBe(
+      "https://api.example.com/v1/sessions/:token/answers",
+    );
+    expect(scrubUrl("https://app.example.com/v1/sessions/abc/answers", [])).toBe(
+      "https://app.example.com/v1/sessions/abc/answers",
+    );
+  });
+
+  it("applies the first pattern that matches", () => {
+    setPathRedactions(["/invite/:code", "/invite/:token"]);
+
+    expect(scrubUrl("https://app.com/invite/abc", [])).toBe("https://app.com/invite/:code");
+  });
+
+  it("still filters the query after it redacts the path", () => {
+    setPathRedactions(["/invite/:token"]);
+
+    expect(scrubUrl("https://app.com/invite/abc?utm_source=mail&email=a@b.c", ["utm_*"])).toBe(
+      "https://app.com/invite/:token?utm_source=mail",
+    );
+  });
+
+  it("redacts the path of a hash route and keeps its query", () => {
+    setPathRedactions(["/invite/:token"]);
+
+    expect(scrubUrl("https://app.com/#/invite/abc?step=2", [])).toBe("https://app.com/#/invite/:token?step=2");
+    expect(scrubUrl("https://app.com/#!/invite/abc", [])).toBe("https://app.com/#!/invite/:token");
+  });
+
+  it("redacts the page URL", () => {
+    setPathRedactions(["/invite/:token"]);
+
+    expect(scrubPageUrl("https://app.com/invite/abc/", [])).toBe("https://app.com/invite/:token");
+  });
+
+  it("skips and logs an invalid pattern, and applies the others", () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    setPathRedactions(["invite", "/invite//:token", "/**/:token", "/invite/:", "/invite/:token"]);
+
+    expect(consoleError).toHaveBeenCalledTimes(4);
+    expect(scrubUrl("https://app.com/invite/abc", [])).toBe("https://app.com/invite/:token");
   });
 });
 

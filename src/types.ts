@@ -95,6 +95,21 @@ export interface PrivacyConfig {
    *  - `web_vitals.page_url`
    *  - the error payload's `environment.url` */
   queryParamsAllowlist?: string[];
+  /** Route patterns whose path segments are redacted in captured URLs, such
+   * as `/invite/:token` or `/surveys/:id/:token/**`. A path matches when it
+   * has the same number of segments and each literal segment is equal. A
+   * `:name` segment matches any one segment and is sent as `:name`. A `*`
+   * segment matches any one segment and keeps it. A final `**` matches the
+   * rest of the path, also when it is empty, and keeps it. Start a pattern
+   * with a host (`api.example.com/v1/:token`) to match that host only. The
+   * first pattern that matches applies. An invalid pattern is logged and
+   * skipped.
+   *
+   * Applied to each URL that `queryParamsAllowlist` lists, and to the path of
+   * a hash route. When the host has set no route template, the pattern that
+   * matches the page is also the route: the error `action`,
+   * `web_vitals.page_url` and the `tracestate` header use it. */
+  redactPaths?: string[];
   /** Glob URL patterns whose requests are never recorded. Matched against
    * host + pathname. Applied to network breadcrumbs and automatic request
    * errors; when replay returns it will gate replay's network capture too. */
@@ -131,6 +146,7 @@ export interface ResolvedConfig {
   session: Required<SessionConfig>;
   privacy: {
     queryParamsAllowlist: string[];
+    redactPaths: string[];
     networkBlocklist: string[];
     dom: Required<PrivacyDomConfig>;
   };
@@ -149,6 +165,7 @@ export const DEFAULT_CONFIG: ResolvedConfig = {
   session: { enabled: false, inactivityTimeoutMs: 1_800_000 },
   privacy: {
     queryParamsAllowlist: [],
+    redactPaths: [],
     networkBlocklist: [],
     dom: { maskText: [], blockElement: [] },
   },
@@ -167,6 +184,7 @@ export function resolveConfig(input: BrowserConfig): ResolvedConfig {
     privacy: {
       queryParamsAllowlist:
         input.privacy?.queryParamsAllowlist ?? d.privacy.queryParamsAllowlist,
+      redactPaths: input.privacy?.redactPaths ?? d.privacy.redactPaths,
       networkBlocklist:
         input.privacy?.networkBlocklist ?? d.privacy.networkBlocklist,
       dom: { ...d.privacy.dom, ...input.privacy?.dom },
