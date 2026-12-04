@@ -312,11 +312,12 @@ interface PathRule {
 let pathRules: PathRule[] = [];
 
 /** A pattern is `/literal/:name/*` with an optional final `**`, and an
- * optional host before its first slash. An empty segment or a `**` before the
- * end makes it invalid. */
-function compilePathRule(pattern: string): PathRule | null {
+ * optional host before its first slash. An empty segment, a `**` before the
+ * end or a glob in the host makes it invalid. */
+function compilePathRule(pattern: unknown): PathRule | null {
+  if (typeof pattern !== "string") return null;
   const slash = pattern.indexOf("/");
-  if (slash === -1) return null;
+  if (slash === -1 || pattern.slice(0, slash).includes("*")) return null;
   const route = stripTrailingSlash(pattern.slice(slash));
   const segments = route.split("/").slice(1);
   const isValid = segments.every(
@@ -331,13 +332,26 @@ function compilePathRule(pattern: string): PathRule | null {
  * logged, so the others still apply. */
 export function setPathRedactions(patterns: string[]): void {
   pathRules = [];
+  if (!Array.isArray(patterns)) {
+    logError("redactPaths: expected an array of patterns");
+    return;
+  }
   for (const pattern of patterns) {
     const rule = compilePathRule(pattern);
     if (rule) {
       pathRules.push(rule);
     } else {
-      logError(`redactPaths: skipped the invalid pattern "${pattern}"`);
+      logError(`redactPaths: skipped the invalid pattern "${String(pattern)}"`);
     }
+  }
+}
+
+/** The path that a URL gives is percent-encoded, and a pattern is not. */
+function decodeSegment(part: string): string {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
   }
 }
 
@@ -353,24 +367,32 @@ function redactSegments(rule: PathRule, parts: string[]): string[] | null {
     if (part === "") return null;
     if (segment.startsWith(":")) {
       redacted[index] = segment;
-    } else if (segment !== "*" && segment !== part) {
+    } else if (segment !== "*" && segment !== part && segment !== decodeSegment(part)) {
       return null;
     }
   }
   return redacted;
 }
 
+/** A pattern without a port matches each port of its host. */
+function isHostMatch(rule: PathRule, host: string): boolean {
+  if (rule.host === null) return true;
+  return rule.host === host || (!/:\d+$/.test(rule.host) && rule.host === host.replace(/:\d+$/, ""));
+}
+
 function matchPathRule(host: string, path: string): { path: string; route: string } | null {
   if (pathRules.length === 0 || !path.startsWith("/")) return null;
-  const hasTrailingSlash = path.length > 1 && path.endsWith("/");
-  const parts = (hasTrailingSlash ? path.slice(0, -1) : path).split("/").slice(1);
-  const lowerHost = host.toLowerCase();
+  // The same trim as `scrubPageUrl` and `currentRoute`, so a path that they
+  // report without its slashes cannot skip the match.
+  const trimmed = stripTrailingSlash(path);
+  const trailingSlashes = path.slice(trimmed.length);
+  const parts = trimmed.split("/").slice(1);
 
   for (const rule of pathRules) {
-    if (rule.host !== null && rule.host !== lowerHost) continue;
+    if (!isHostMatch(rule, host)) continue;
     const redacted = redactSegments(rule, parts);
     if (redacted) {
-      return { path: `/${redacted.join("/")}${hasTrailingSlash ? "/" : ""}`, route: rule.route };
+      return { path: `/${redacted.join("/")}${trailingSlashes}`, route: rule.route };
     }
   }
   return null;

@@ -101,14 +101,16 @@ export interface PrivacyConfig {
    * `:name` segment matches any one segment and is sent as `:name`. A `*`
    * segment matches any one segment and keeps it. A final `**` matches the
    * rest of the path, also when it is empty, and keeps it. Start a pattern
-   * with a host (`api.example.com/v1/:token`) to match that host only. The
+   * with a host (`api.example.com/v1/:token`) to match that host only, on
+   * each port unless the pattern names one. A host cannot be a glob. The
    * first pattern that matches applies. An invalid pattern is logged and
    * skipped.
    *
    * Applied to each URL that `queryParamsAllowlist` lists, and to the path of
    * a hash route. When the host has set no route template, the pattern that
-   * matches the page is also the route: the error `action`,
-   * `web_vitals.page_url` and the `tracestate` header use it. */
+   * matches the page path is also the route: the error `action`,
+   * `web_vitals.page_url` and the `tracestate` header use it. A hash route
+   * does not give a route. */
   redactPaths?: string[];
   /** Glob URL patterns whose requests are never recorded. Matched against
    * host + pathname. Applied to network breadcrumbs and automatic request

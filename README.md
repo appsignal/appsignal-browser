@@ -264,7 +264,7 @@ https://example.com/dashboard?utm_source=email&token=abc
   → https://example.com/dashboard?utm_source=email
 
 https://example.com/checkout#/payment
-  → unchanged — `#/` and `#!/` hash routes and plain anchors are kept verbatim
+  → unchanged — `#/` and `#!/` hash routes and plain anchors are kept verbatim, apart from `redactPaths`
 
 https://example.com/callback#access_token=ey…&token_type=bearer
   → https://example.com/callback
@@ -278,7 +278,9 @@ That last case is the point of the fragment handling: an OAuth implicit-flow tok
 - `:name` matches any one segment, and the SDK sends `:name` in its place.
 - `*` matches any one segment, and the SDK keeps it.
 - A final `**` matches the rest of the path, also when it is empty, and the SDK keeps it.
-- A host before the first slash, such as `api.example.com/v1/:token`, limits the pattern to that host. Without a host, the pattern applies to every host.
+- A host before the first slash, such as `api.example.com/v1/:token`, limits the pattern to that host, on each port. Add a port, such as `api.example.com:8443/v1/:token`, to limit it to that port. Without a host, the pattern applies to every host.
+
+These patterns are not globs. A `*` or `:name` matches exactly one segment, and never an empty one. A `**` is allowed only at the end. A host cannot contain `*`. Write a literal segment as it appears in the address bar: `/café/:token` matches the percent-encoded path.
 
 A path matches only when it has the same number of segments as the pattern, unless the pattern ends in `**`. The first pattern that matches applies. A path that matches no pattern goes out unchanged. The SDK logs and skips an invalid pattern.
 
@@ -295,11 +297,11 @@ https://example.com/measurements/7f3c/s3cr3t/en/step/2
   → https://example.com/measurements/:uuid/:token/:locale/step/2
 ```
 
-When you set no route template, the pattern that matches the page is also its route. Errors group by it, vitals aggregate by it, and the `tracestate` header names it. So a secret in the path does not make one error group for each value. A template from `setRouteTemplate` wins over the pattern.
+When you set no route template, the pattern that matches the page path is also its route. Errors group by it, vitals aggregate by it, and the `tracestate` header names it. So a secret in the path does not make one error group for each value. A template from `setRouteTemplate` wins over the pattern. A hash route does not give a route.
 
 Send a fixed name such as `:token` for each secret. Do not try to keep part of the value, for example a hash of it. Such a value still makes one group for each user. If a segment after the secret holds an identifier too, redact that segment as well.
 
-`redactPaths` does not reach text that holds a URL, such as an error message or a console line. Scrub those with the filtering hooks below.
+`redactPaths` does not reach text that holds a URL, such as an error message, a console line or a stack trace. A stack trace holds the page URL when the error comes from an inline script or an inline event handler. Scrub those with the filtering hooks below.
 
 **`networkBlocklist`** is glob-matched against host + pathname, where `*` spans a single path segment and `**` spans any number. The request still happens — it just leaves no breadcrumb.
 
