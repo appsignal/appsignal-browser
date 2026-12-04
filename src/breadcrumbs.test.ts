@@ -12,7 +12,7 @@ import {
 } from "./breadcrumbs.js";
 import { initNetworkHook, destroyNetworkHook } from "./network-hook.js";
 import { traceIdForRequest } from "./tracing.js";
-import { timeOrigin } from "./utils.js";
+import { timeOrigin, logError } from "./utils.js";
 import type { ResolvedConfig } from "./types.js";
 
 vi.mock("./errors.js", () => ({
@@ -243,19 +243,33 @@ describe("breadcrumbs", () => {
       expect(hook).toHaveBeenCalledTimes(3);
     });
 
-    it("treats a throwing callback as passthrough", () => {
-      // A bug in user code shouldn't silently eat every breadcrumb. Passthrough
-      // is safer than drop: the SDK keeps recording even if the host's hook
-      // has a latent regression.
+    it("keeps only the time and the category when the callback throws, and logs the failure once", () => {
+      // The hook is where the host redacts. When it fails, the SDK cannot know
+      // what the host meant to remove.
+      destroyBreadcrumbs();
+      const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
       const hook = vi.fn(() => {
         throw new Error("user bug");
       });
       setup(hook);
 
-      addBreadcrumb({ timestamp: 1, category: "test", message: "survives" });
+      addBreadcrumb({
+        timestamp: 1,
+        category: "network",
+        message: "GET /orders?token=secret",
+        data: { url: "/orders?token=secret" },
+      });
+      addManualBreadcrumb({ category: "checkout", message: "card 4111", data: { card: "4111" } });
 
-      expect(hook).toHaveBeenCalled();
-      expect(getSnapshot()).toHaveLength(1);
+      const marked = [
+        { timestamp: 1, category: "network", message: "[Removed: beforeBreadcrumb failed]" },
+        { timestamp: expect.any(Number), category: "checkout", message: "[Removed: beforeBreadcrumb failed]" },
+      ];
+      expect(getSnapshot()).toEqual(marked);
+      expect(getErrorBreadcrumbs()).toEqual(marked);
+      expect(consoleError).toHaveBeenCalledTimes(1);
+      destroyBreadcrumbs();
+      consoleError.mockRestore();
     });
   });
 
@@ -666,6 +680,63 @@ describe("breadcrumbs", () => {
       expect(consoleBreadcrumbs.length).toBeGreaterThanOrEqual(1);
       expect(consoleBreadcrumbs[0].message).toContain("test warning");
       expect(consoleBreadcrumbs[0].data?.level).toBe("warn");
+    });
+
+    it("keeps a log line of the SDK out of the breadcrumbs", () => {
+      initBreadcrumbs(
+        { ...defaultBreadcrumbConfig, console: true },
+        ["http://localhost/ingest/browser"],
+      );
+
+      logError("beforeError threw", new Error("bad context 4111"));
+      console.error("the page failed");
+
+      const messages = getSnapshot()
+        .filter((b) => b.category === "console")
+        .map((b) => b.message);
+      expect(messages).toEqual(["the page failed"]);
+    });
+
+    it("keeps a log line of the SDK out when a later host wrapper changes its text", () => {
+      initBreadcrumbs(
+        { ...defaultBreadcrumbConfig, console: true },
+        ["http://localhost/ingest/browser"],
+      );
+      const patched = console.error;
+      console.error = (...args: unknown[]) => patched("[12:00:00]", ...args);
+
+      logError("beforeError threw", new Error("bad context 4111"));
+      console.error = patched;
+
+      expect(getSnapshot().filter((b) => b.category === "console")).toEqual([]);
+    });
+
+    it("keeps a log line of the SDK out when the host sends console.error to console.warn", () => {
+      initBreadcrumbs(
+        { ...defaultBreadcrumbConfig, console: true },
+        ["http://localhost/ingest/browser"],
+      );
+      const patched = console.error;
+      console.error = (...args: unknown[]) => console.warn(...args);
+
+      logError("beforeError threw", new Error("bad context 4111"));
+      console.error = patched;
+
+      expect(getSnapshot().filter((b) => b.category === "console")).toEqual([]);
+    });
+
+    it("records a host line that starts with the prefix of the SDK", () => {
+      initBreadcrumbs(
+        { ...defaultBreadcrumbConfig, console: true },
+        ["http://localhost/ingest/browser"],
+      );
+
+      console.error("[appsignal] a line of the host");
+
+      const messages = getSnapshot()
+        .filter((b) => b.category === "console")
+        .map((b) => b.message);
+      expect(messages).toEqual(["[appsignal] a line of the host"]);
     });
 
     it("records console.error", () => {

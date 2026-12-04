@@ -3,7 +3,7 @@ import { RingBuffer } from "./ring-buffer.js";
 import { touchActivity } from "./session.js";
 import { getLastErrorTimestamp } from "./errors.js";
 import { traceIdForRequest } from "./tracing.js";
-import { safeUrl, globMatch, scrubUrl, timeOrigin, errorLike, pruneRecordForJson, applyHook, attemptCleanup } from "./utils.js";
+import { safeUrl, globMatch, scrubUrl, timeOrigin, errorLike, pruneRecordForJson, applyHook, attemptCleanup, isOwnLogLine, logError } from "./utils.js";
 import { onAfterRequest, type RequestResult } from "./network-hook.js";
 import { onVisibilityChange, onPageHide, onConnectivityChange } from "./lifecycle.js";
 
@@ -21,6 +21,7 @@ import { onVisibilityChange, onPageHide, onConnectivityChange } from "./lifecycl
 // config because there are no good values for an end-user to pick from.
 const SESSION_BUFFER_CAPACITY = 100;
 const ERROR_BUFFER_CAPACITY = 25;
+const HOOK_FAILED_MESSAGE = "[Removed: beforeBreadcrumb failed]";
 // Allowlist (not denylist) so any new SDK-emitted category defaults to
 // "session-only" until it's explicitly proven useful for error context.
 // `addManualBreadcrumb` bypasses this check — host-supplied breadcrumbs
@@ -40,6 +41,7 @@ let sessionBuffer = new RingBuffer<Breadcrumb>(SESSION_BUFFER_CAPACITY);
 let errorBuffer = new RingBuffer<Breadcrumb>(ERROR_BUFFER_CAPACITY);
 let config: ResolvedConfig["breadcrumbs"];
 let beforeBreadcrumbHook: ((breadcrumb: Breadcrumb) => Breadcrumb | null) | undefined;
+let hasLoggedHookFailure = false;
 let queryParamsAllowlist: string[] = [];
 let networkBlocklist: string[] = [];
 // Pre-joined selectors so the hot path (every click) doesn't reformat them.
@@ -183,12 +185,26 @@ export function initBreadcrumbs(
   initTabLifecycle();
 }
 
+/** For a `beforeBreadcrumb` hook that throws. The hook is where the host
+ * redacts, and what it meant to remove is unknown now, so the message and the
+ * data stay behind. The time and the category keep the order of events, and
+ * the marker shows the host, in the trail of an error, that the hook is
+ * broken. A broken hook fails for each breadcrumb, so one console line is
+ * enough. */
+function withoutText(breadcrumb: Breadcrumb, error: unknown): Breadcrumb {
+  if (!hasLoggedHookFailure) {
+    hasLoggedHookFailure = true;
+    logError("beforeBreadcrumb threw; breadcrumbs go out without their message and data", error);
+  }
+  return { timestamp: breadcrumb.timestamp, category: breadcrumb.category, message: HOOK_FAILED_MESSAGE };
+}
+
 /** Returns what went into the buffers, which is not always the given object:
  * a hook can replace it, and `pruneData` replaces its `data`. */
 export function addBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb | null {
   // A null return drops the breadcrumb from every downstream payload, the
   // error context and the periodic events flush alike.
-  const result = applyHook(beforeBreadcrumbHook, breadcrumb);
+  const result = applyHook(beforeBreadcrumbHook, breadcrumb, withoutText);
   if (!result) return null;
   // Only a hook can make this data anything but SDK strings and numbers.
   if (beforeBreadcrumbHook) pruneData(result);
@@ -222,7 +238,7 @@ export function addManualBreadcrumb(input: {
     category: input.category,
     message: input.message,
     data: input.data,
-  });
+  }, withoutText);
   if (!result) return;
   pruneData(result);
   sessionBuffer.push(result);
@@ -912,7 +928,7 @@ function initConsole(): void {
   origConsoleError = console.error.bind(console);
 
   console.warn = function (...args: unknown[]) {
-    if (config.console) {
+    if (config.console && !isOwnLogLine()) {
       // Never let breadcrumb capture throw out of the patched console method:
       // it would propagate into host code *and* skip the real console call
       // below. formatConsoleArgs already serialises defensively; this is
@@ -930,7 +946,7 @@ function initConsole(): void {
   };
 
   console.error = function (...args: unknown[]) {
-    if (config.console) {
+    if (config.console && !isOwnLogLine()) {
       try {
         addBreadcrumb({
           timestamp: Date.now(),
@@ -1200,4 +1216,5 @@ export function destroyBreadcrumbs(): void {
   sessionBuffer = new RingBuffer<Breadcrumb>(SESSION_BUFFER_CAPACITY);
   errorBuffer = new RingBuffer<Breadcrumb>(ERROR_BUFFER_CAPACITY);
   beforeBreadcrumbHook = undefined;
+  hasLoggedHookFailure = false;
 }

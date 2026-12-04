@@ -102,7 +102,8 @@ export const endSession = /* @__PURE__ */ guard("endSession", (): void => {
   }
 });
 
-/** Report a caught error manually. Used by framework plugins and try/catch blocks. */
+/** Report a caught error manually. Used by framework plugins and try/catch blocks.
+ * The SDK sends `context` with the error, as its `params`. */
 export const captureError = /* @__PURE__ */ guard("captureError", (
   error: Error,
   context?: { componentName?: string; [key: string]: unknown },

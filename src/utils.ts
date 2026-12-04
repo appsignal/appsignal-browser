@@ -84,6 +84,7 @@ const MAX_JSON_ENTRIES = 50;
 // gets there without trying, and the copy runs on the error path, where the
 // SDK must stay out of the host's way. This caps the whole walk.
 const MAX_JSON_NODES = 1000;
+const ERROR_TAGS = ["[object Error]", "[object DOMException]"];
 
 /** Copy a host-supplied value into a shape `JSON.stringify` can serialize.
  *
@@ -93,13 +94,35 @@ const MAX_JSON_NODES = 1000;
  * `sendError`, where the throw reaches the caller of `captureError`.
  *
  * Pruning at capture keeps the rest of the payload, and releases the host's
- * object graph. The caps bound the copy, because one controller reaches most
+ * object graph. The copy walks plain objects and arrays only; see
+ * `isPlainObject`. The caps bound the copy, because one controller reaches most
  * of the application through its own properties. */
 export function pruneForJson(value: unknown): unknown {
   return copyValue(value, 0, [], { left: MAX_JSON_NODES });
 }
 
 interface NodeBudget { left: number }
+
+/** A plain object is data. Any other object belongs to the page or to a
+ * framework: a node holds what the visitor typed, a window holds the page URL
+ * and a React fiber holds props. By the prototype chain, not by a comparison
+ * with `Object.prototype`: that fails for an object of another frame. */
+function isPlainObject(object: object): boolean {
+  const prototype = Object.getPrototypeOf(object);
+  return prototype === null || Object.getPrototypeOf(prototype) === null;
+}
+
+function classMarker(object: object): string {
+  const name = (object as { constructor?: { name?: unknown } }).constructor?.name;
+  return `[${typeof name === "string" && name ? name : "Object"}]`;
+}
+
+/** A real error, and not each object that has a `name` and a `message`: an
+ * instance of a host class or a `dataset` can have both. The tag check holds
+ * for an error of another frame. */
+function isError(object: object): boolean {
+  return object instanceof Error || ERROR_TAGS.includes(Object.prototype.toString.call(object));
+}
 
 function copyValue(value: unknown, depth: number, ancestors: object[], budget: NodeBudget): unknown {
   // Every copied value costs a node, leaves included. Charging containers
@@ -123,6 +146,13 @@ function copyValue(value: unknown, depth: number, ancestors: object[], budget: N
   try {
     if (depth >= MAX_JSON_DEPTH) return Array.isArray(object) ? "[Array]" : "[Object]";
 
+    // An error in host data is there for its text, which is not enumerable.
+    // It comes before `toJSON`: the one of an Axios error returns the request
+    // config, with the request body.
+    const isData = Array.isArray(object) || isPlainObject(object);
+    const error = !isData && isError(object) ? errorLike(object) : undefined;
+    if (error) return { name: error.name, message: error.message };
+
     // `JSON.stringify` asks for `toJSON` first, so honour it: a Date, a Luxon
     // DateTime or a Moment keeps the string the host used to see, instead of
     // its internal fields. An invalid Date answers `null` here, where
@@ -137,6 +167,8 @@ function copyValue(value: unknown, depth: number, ancestors: object[], budget: N
         .slice(0, MAX_JSON_ENTRIES)
         .map((entry) => copyValue(entry, depth + 1, ancestors, budget));
     }
+
+    if (!isData) return classMarker(object);
 
     const copy: Record<string, unknown> = {};
     let entries = 0;
@@ -175,22 +207,42 @@ export function pruneRecordForJson(value: Record<string, unknown>): Record<strin
   if (safe !== null && typeof safe === "object" && !Array.isArray(safe)) {
     return safe as Record<string, unknown>;
   }
-  return { value: safe };
+  // A function or a symbol has no place in JSON, so nothing is left to keep.
+  return safe === undefined ? {} : { value: safe };
 }
 
 // --- Logging and host hooks ---
 
+let isWritingOwnLogLine = false;
+
+/** True while the SDK writes its own line to the console. A host can wrap the
+ * console and record or report what goes through it, and that line can quote
+ * the exception of a host hook, so the collectors stay away from it. */
+export function isOwnLogLine(): boolean {
+  return isWritingOwnLogLine;
+}
+
 /** The SDK's own failures go to the console under one prefix, so a host can
  * recognise and filter them. One place to change the channel. */
 export function logError(message: string, error?: unknown): void {
+  const wasWritingOwnLogLine = isWritingOwnLogLine;
   // Hosts commonly wrap console methods. Logging is itself part of a failure
   // path, so a missing console or a wrapper that throws must not reopen the
   // exception boundary we just closed.
   try {
     const target = globalThis.console;
     const logger = target?.error;
-    if (typeof logger === "function") logger.call(target, `[appsignal] ${message}`, error);
-  } catch { /* best effort */ }
+    if (typeof logger === "function") {
+      isWritingOwnLogLine = true;
+      logger.call(target, `[appsignal] ${message}`, error);
+    }
+  } catch {
+    /* best effort */
+  } finally {
+    // The value from before, not `false`: a host wrapper can make the SDK log
+    // a second line while it handles the first.
+    isWritingOwnLogLine = wasWritingOwnLogLine;
+  }
 }
 
 /** Run one teardown step. Cleanup is a postcondition, not an all-or-nothing
@@ -211,16 +263,21 @@ export function attemptCleanup(name: string, fn: () => void): boolean {
 }
 
 /** Run a host hook. A null return drops the value. A throwing hook is a bug in
- * host code, and must break neither the SDK nor the call it came from, so a
- * throw is a passthrough. Shared by beforeError and beforeBreadcrumb. */
-export function applyHook<T>(hook: ((value: T) => T | null) | undefined, value: T): T | null {
+ * host code, and must break neither the SDK nor the call it came from. The
+ * hook is also where the host redacts, so `onThrow` says what is safe to keep.
+ * Shared by beforeError and beforeBreadcrumb. */
+export function applyHook<T>(
+  hook: ((value: T) => T | null) | undefined,
+  value: T,
+  onThrow: (value: T, error: unknown) => T | null,
+): T | null {
   // Hot path: every network request, click and console call reaches this.
   // Skip the call entirely when no hook is configured.
   if (!hook) return value;
   try {
     return hook(value);
-  } catch {
-    return value;
+  } catch (error) {
+    return onThrow(value, error);
   }
 }
 

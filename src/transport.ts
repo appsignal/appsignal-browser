@@ -21,7 +21,7 @@ type Kind = "events" | "error";
 // Chromium-enforced cap on `sendBeacon` bodies. `fetch({keepalive:true})` has
 // the same cap, so a fallback to keepalive gives nothing. A body over the cap
 // goes to the retry queue.
-const BEACON_MAX_BYTES = 64 * 1024;
+export const BEACON_MAX_BYTES = 64 * 1024;
 // The only Content-Type a beacon can carry cross-origin. See flushOnUnload.
 const BEACON_CONTENT_TYPE = "text/plain";
 // Match the server's DefaultBodyLimit in crates/ingest/src/lib.rs. Replay
@@ -93,8 +93,18 @@ function contentTypeFor(kind: Kind): string {
 
 /** Bytes, not `String.length`: a 3-byte character counts as one UTF-16 unit,
  * so a length check passes a body three times the limit. */
-function byteSize(body: string): number {
+export function byteSize(body: string): number {
   return new Blob([body]).size;
+}
+
+/** The SDK cuts page text at a fixed length, so a click label or a console line
+ * can end in half of an emoji, and a host can pass such a string or key too.
+ * `JSON.stringify` writes that half as an escape, a strict JSON parser refuses
+ * it, and the server loses the whole payload. A full pair is never an escape,
+ * so each such escape is a half. An escaped backslash matches first and stays:
+ * the text after it is not an escape. */
+function repairHalfPairs(body: string): string {
+  return body.replace(/\\\\|\\ud[89a-f][0-9a-f]{2}/gi, (match) => (match === "\\\\" ? match : "\\ufffd"));
 }
 
 /** Serialize a payload without letting the failure reach host code. `pruneForJson`
@@ -103,7 +113,7 @@ function byteSize(body: string): number {
  * `captureError` is worse. */
 function serialize(payload: unknown): string | null {
   try {
-    return JSON.stringify(payload);
+    return repairHalfPairs(JSON.stringify(payload));
   } catch (error) {
     logError("payload could not be serialized; dropped", error);
     return null;

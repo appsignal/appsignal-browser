@@ -10,10 +10,10 @@ import type {
 import { DEFAULT_SERVICE_NAME } from "./types.js";
 import { getSessionContext, getTags } from "./session.js";
 import { addBreadcrumb, getErrorBreadcrumbs } from "./breadcrumbs.js";
-import { sendError } from "./transport.js";
+import { BEACON_MAX_BYTES, byteSize, sendError } from "./transport.js";
 import { currentRoute } from "./vitals.js";
 import type { RequestResult } from "./network-hook.js";
-import { scrubPageUrl, scrubUrl, safeUrl, globMatch, errorLike, pruneRecordForJson, applyHook, logError, attemptCleanup } from "./utils.js";
+import { scrubPageUrl, scrubUrl, safeUrl, globMatch, errorLike, pruneRecordForJson, applyHook, logError, isOwnLogLine, attemptCleanup } from "./utils.js";
 
 // Subscribers fired after an error has cleared every gate (sample_rate,
 // beforeError, dedupe) and been handed to transport. Other modules
@@ -97,6 +97,27 @@ let rateWindowCount = 0;
  * longer of them. */
 const SUPPRESSION_HOLD_MS = Math.max(RATE_LIMIT_WINDOW_MS, DEDUPE_WINDOW_MS);
 
+/** A context is host data of any size. A hidden tab sends the whole error with
+ * `sendBeacon`, so half of its limit leaves room for the stack and the
+ * breadcrumbs. */
+const MAX_CONTEXT_BYTES = BEACON_MAX_BYTES / 2;
+
+/** A broken hook fails for each error. One line tells the host, and a host
+ * that reports its console lines gets nothing more to report. */
+let hasLoggedHookFailure = false;
+const CONTEXT_TOO_LARGE = `[Truncated: over ${MAX_CONTEXT_BYTES / 1024} KB]`;
+
+/** For a `beforeError` hook that throws. A bug in host code must not lose the
+ * error. The hook is where the host redacts, and what it meant to remove is
+ * unknown now, so the context stays behind. */
+function withoutContext(incoming: IncomingError, error: unknown): IncomingError {
+  if (!hasLoggedHookFailure) {
+    hasLoggedHookFailure = true;
+    logError("beforeError threw; errors go out without their context", error);
+  }
+  return { ...incoming, context: undefined };
+}
+
 function rateLimited(now: number): boolean {
   if (now - rateWindowStart >= RATE_LIMIT_WINDOW_MS) {
     rateWindowStart = now;
@@ -179,6 +200,7 @@ export function destroyErrors(): void {
   errorListeners.length = 0;
   reportedRequestErrors = new WeakSet();
   suppressedRequestErrors = new WeakMap();
+  hasLoggedHookFailure = false;
 }
 
 /** Report an error through the full pipeline. Used by captureError for framework plugins. */
@@ -187,6 +209,9 @@ export function reportError(
   context?: Record<string, unknown>,
 ): void {
   if (alreadyReported(error)) return;
+  // A host that reports each console.error line would report the SDK's own
+  // line here.
+  if (isOwnLogLine()) return;
   handleError(
     error.message,
     undefined,
@@ -305,7 +330,7 @@ function handleError(
     context,
   };
   // A null return drops the error: no breadcrumb, no dedupe slot, no send.
-  const hookResult = applyHook(beforeErrorHook, incoming);
+  const hookResult = applyHook(beforeErrorHook, incoming, withoutContext);
 
   // beforeError is sync only. A Promise return would otherwise pass the
   // truthy check and the SDK would proceed treating the Promise as fields —
@@ -345,6 +370,13 @@ function handleError(
     app_version: appVersion,
     ...effective,
   };
+  // The hook saw the host's own object. The wire and the subscribers share one
+  // pruned copy, made after the dedupe gate so a suppressed error costs no walk.
+  if (payload.context) {
+    const context = pruneRecordForJson(payload.context);
+    payload.context =
+      byteSize(JSON.stringify(context)) > MAX_CONTEXT_BYTES ? { value: CONTEXT_TOO_LARGE } : context;
+  }
 
   sendError(toFrontendTransaction(payload, trace));
 
@@ -353,12 +385,6 @@ function handleError(
   // so skip it entirely when nobody's listening.
   if (errorListeners.length > 0) {
     payload.session = getSessionContext();
-    // Ordinary JS error context is subscriber-only; request context is also
-    // serialized as params above. Prune the subscriber copy after the hook
-    // and dedupe gate, without mutating the host's original object.
-    if (payload.context) {
-      payload.context = pruneRecordForJson(payload.context);
-    }
     for (const l of errorListeners) {
       try { l(payload); } catch { /* don't break the chain */ }
     }
@@ -383,7 +409,7 @@ function toFrontendTransaction(error: BrowserError, trace?: ErrorTrace): Fronten
     action: currentRoute(),
     revision: error.app_version,
     service_name: serviceName,
-    ...(trace && error.context ? { params: pruneRecordForJson(error.context) } : {}),
+    ...(error.context && Object.keys(error.context).length > 0 ? { params: error.context } : {}),
     error: {
       name: error.error_class || "Error",
       message: error.message,

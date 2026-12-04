@@ -23,7 +23,8 @@ export interface BrowserConfig {
    * Mutate fields to filter or redact (message, stack, etc.). Receives an
    * `IncomingError`, *not* the full payload: breadcrumbs and session are
    * attached later. Use `beforeBreadcrumb` to filter or redact those. Sync
-   * only — Promise returns are detected, logged, and the error dropped. */
+   * only — Promise returns are detected, logged, and the error dropped. When
+   * the hook throws, the SDK sends the error without its `context`. */
   beforeError?: (event: IncomingError) => IncomingError | null;
   /** Inspect or modify each breadcrumb at the moment it's pushed into the
    * ring buffer, before any flush. Fires for every breadcrumb the SDK
@@ -31,7 +32,8 @@ export interface BrowserConfig {
    * null to drop it — the breadcrumb never enters the buffer and ships in
    * neither error payloads nor periodic events payloads. Mutate to redact
    * (PII in messages, sensitive data fields). Runs on the page's hot path;
-   * keep it cheap. */
+   * keep it cheap. When the hook throws, the SDK keeps the time and the
+   * category of that breadcrumb, and removes its message and its data. */
   beforeBreadcrumb?: (breadcrumb: Breadcrumb) => Breadcrumb | null;
   /** URL patterns to propagate trace context to. Matching fetch/XHR requests
    * get a `traceparent` and a `tracestate` header, and also report HTTP 5xx
@@ -281,7 +283,8 @@ export interface FrontendTransaction extends Partial<ErrorTrace> {
   action: string;
   /** Maps to `BrowserConfig.appVersion`. */
   revision?: string;
-  /** Request details, filtered through beforeError's context field. */
+  /** The error context after `beforeError`: a pruned copy, or a marker when
+   * the copy is over the size limit. Absent when the context is empty. */
   params?: Record<string, unknown>;
   error: {
     name: string;

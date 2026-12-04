@@ -549,6 +549,65 @@ describe("SDK integration", () => {
     expect(crumb.metadata.controller).toEqual({ identifier: "dropdown", self: "[Circular]" });
   });
 
+  it("sends nothing of the context when beforeError throws an error that quotes it", () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    init({
+      key: "test-key",
+      beforeError: (event) => {
+        throw new Error(`bad context ${JSON.stringify(event.context)}`);
+      },
+    });
+
+    captureError(new Error("checkout failed"), { cardNumber: "4111-SECRET" });
+
+    const errorPayloads = sentPayloads.filter(p => p.url.includes("/errors"));
+    expect(errorPayloads).toHaveLength(1);
+    expect(errorPayloads[0].body).not.toContain("4111-SECRET");
+    consoleError.mockRestore();
+  });
+
+  it("does not report its own log line when the host reports each console.error", () => {
+    init({
+      key: "test-key",
+      beforeError: () => {
+        throw new Error("hook is broken");
+      },
+    });
+    const patched = console.error;
+    console.error = (...args: unknown[]) => captureError(new Error(String(args[0])));
+
+    captureError(new Error("checkout failed"));
+    console.error = patched;
+
+    const errorPayloads = sentPayloads.filter(p => p.url.includes("/errors"));
+    expect(errorPayloads.map(p => JSON.parse(p.body).error.message)).toEqual(["checkout failed"]);
+  });
+
+  it("sends no half emoji when a console line is cut inside one", () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    init({ key: "test-key" });
+
+    // The SDK cuts a console line at 200 characters, between the two halves.
+    console.error(`${"x".repeat(199)}👍`);
+    captureError(new Error("later failure"));
+
+    const errorPayloads = sentPayloads.filter(p => p.url.includes("/errors"));
+    expect(errorPayloads).toHaveLength(1);
+    expect(errorPayloads[0].body).toContain("x".repeat(199));
+    expect(errorPayloads[0].body).not.toMatch(/\\ud[89a-f][0-9a-f]{2}/i);
+    consoleError.mockRestore();
+  });
+
+  it("sends the context of captureError as the params of the error", () => {
+    init({ key: "test-key" });
+
+    captureError(new Error("checkout failed"), { step: "payment", attempt: 2 });
+
+    const errorPayloads = sentPayloads.filter(p => p.url.includes("/errors"));
+    expect(errorPayloads).toHaveLength(1);
+    expect(JSON.parse(errorPayloads[0].body).params).toEqual({ step: "payment", attempt: 2 });
+  });
+
   it("does not throw into host code when a public method fails", () => {
     // The host calls these from its own code paths: a React render, a router
     // effect, a catch block. A failure inside the SDK is the SDK's problem.

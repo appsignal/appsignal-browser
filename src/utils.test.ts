@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
-import { storage, resetStorageFallback, seededRandom, scrubPageUrl, scrubUrl, uuidv4, uuidv7, pruneForJson, pruneRecordForJson, logError, attemptCleanup } from "./utils.js";
+import { storage, resetStorageFallback, seededRandom, scrubPageUrl, scrubUrl, uuidv4, uuidv7, pruneForJson, pruneRecordForJson, logError, isOwnLogLine, attemptCleanup } from "./utils.js";
 
 describe("logError", () => {
   afterEach(() => {
@@ -598,6 +598,142 @@ describe("pruneForJson", () => {
       keep: "yes",
       gone: "[Unserializable]",
     });
+  });
+
+  it("replaces a DOM node with a marker and copies none of its properties", () => {
+    // React keeps the value of an input in the own properties of the node.
+    const input = document.createElement("input");
+    Object.assign(input, { reactProps: { value: "typed-secret" } });
+
+    const pruned = pruneForJson({ element: input, step: "payment" });
+
+    expect(pruned).toEqual({ element: "[HTMLInputElement]", step: "payment" });
+  });
+
+  it("replaces an instance of a host class with a marker", () => {
+    class FiberNode {
+      tag = 5;
+      memoizedProps = { value: "typed-secret" };
+    }
+
+    expect(pruneForJson({ type: "keydown", _targetInst: new FiberNode() })).toEqual({
+      type: "keydown",
+      _targetInst: "[FiberNode]",
+    });
+  });
+
+  it.each([
+    ["a text node", () => document.createTextNode("typed-secret")],
+    ["the document", () => document],
+    ["the window", () => window],
+    ["the location", () => window.location],
+    ["the local storage", () => window.localStorage],
+    ["an event", () => new Event("submit")],
+    ["a keyboard event", () => new KeyboardEvent("keydown", { key: "s" })],
+    ["a form data", () => new FormData()],
+    ["a search params", () => new URLSearchParams("token=secret")],
+    ["a map", () => new Map([["token", "secret"]])],
+    ["a set", () => new Set(["secret"])],
+  ])("replaces %s with the name of its class", (_name, build) => {
+    const pruned = pruneForJson({ value: build() }) as { value: unknown };
+
+    expect(pruned.value).toMatch(/^\[\w+\]$/);
+  });
+
+  it("keeps the name and the message of an error", () => {
+    expect(pruneForJson({ cause: new TypeError("no network") })).toEqual({
+      cause: { name: "TypeError", message: "no network" },
+    });
+  });
+
+  it("keeps only the name and the message of an error that has toJSON", () => {
+    // An Axios error has a toJSON that returns the request config, with the
+    // request body.
+    class HttpClientError extends Error {
+      config = { url: "/login", data: '{"password":"hunter2"}' };
+      toJSON(): unknown {
+        return { name: "HttpClientError", message: this.message, config: this.config };
+      }
+    }
+
+    expect(pruneForJson({ cause: new HttpClientError("Request failed with status code 500") })).toEqual({
+      cause: { name: "Error", message: "Request failed with status code 500" },
+    });
+  });
+
+  it("replaces an instance of a class that has a name and a message with the name of its class", () => {
+    class Toast {
+      name = "signup";
+      message = "Welcome, alice@example.com";
+    }
+
+    expect(pruneForJson({ toast: new Toast() })).toEqual({ toast: "[Toast]" });
+  });
+
+  it("replaces a dataset that has a name and a message with the name of its class", () => {
+    const element = document.createElement("div");
+    element.dataset.name = "signup";
+    element.dataset.message = "Welcome, alice@example.com";
+
+    expect(pruneForJson({ dataset: element.dataset })).toEqual({ dataset: "[DOMStringMap]" });
+  });
+
+  it.each([
+    ["an error", (frame: Window & typeof globalThis) => new frame.TypeError("no network"), "TypeError"],
+    [
+      "a DOMException",
+      (frame: Window & typeof globalThis) => new frame.DOMException("The request was aborted", "AbortError"),
+      "AbortError",
+    ],
+  ])("keeps the name and the message of %s of another frame", (_name, build, expectedName) => {
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    const foreign = build(frame.contentWindow as Window & typeof globalThis);
+
+    expect(foreign instanceof Error).toBe(false);
+    expect(pruneForJson({ cause: foreign })).toEqual({
+      cause: { name: expectedName, message: foreign.message },
+    });
+    frame.remove();
+  });
+
+  it("keeps a plain object of another frame", () => {
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    const ForeignObject = (frame.contentWindow as unknown as { Object: ObjectConstructor }).Object;
+    const foreign = new ForeignObject() as Record<string, unknown>;
+    foreign.step = "payment";
+
+    expect(foreign instanceof Object).toBe(false);
+    expect(pruneForJson({ data: foreign })).toEqual({ data: { step: "payment" } });
+    frame.remove();
+  });
+
+  it("keeps an object without a prototype", () => {
+    const bare = Object.assign(Object.create(null) as Record<string, unknown>, { step: "payment" });
+
+    expect(pruneForJson({ data: bare })).toEqual({ data: { step: "payment" } });
+  });
+
+  it("stays marked as its own log line when a host wrapper makes it log again", () => {
+    const seen: boolean[] = [];
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {
+      if (seen.length === 0) {
+        seen.push(isOwnLogLine());
+        logError("a second line from inside the wrapper");
+        seen.push(isOwnLogLine());
+      }
+    });
+
+    logError("the first line");
+
+    expect(seen).toEqual([true, true]);
+    expect(isOwnLogLine()).toBe(false);
+    consoleError.mockRestore();
+  });
+
+  it("gives an empty record for a function", () => {
+    expect(Object.keys(pruneRecordForJson((() => {}) as unknown as Record<string, unknown>))).toEqual([]);
   });
 
   it("keeps a record a record", () => {

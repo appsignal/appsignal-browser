@@ -99,6 +99,7 @@ function addBreadcrumb(breadcrumb: {
 }): void;
 
 // Report a caught error manually. Used by framework plugins and try/catch blocks.
+// The SDK sends `context` with the error, as its `params`.
 function captureError(error: Error, context?: { componentName?: string; [key: string]: unknown }): void;
 
 // Tear down the SDK: flushes remaining data and stops all collection for the
@@ -163,6 +164,12 @@ by application code after a 500 remains a separate JavaScript error.
 
 **Non-`Error` rejections.** A rejection carrying anything error-shaped — a `name` and `message`, stack or not — keeps both, so a `DOMException` from an aborted fetch reports as `AbortError` rather than losing its identity. Everything else is JSON-stringified so the detail survives in `message` (`reject({ code: 500 })` stays readable), falling back to the value's own string form and then its class name. Primitives use `String()`.
 
+**Error context.** The second argument of `captureError(error, context)` goes to AppSignal as the `params` of the error. `beforeError` receives it as `context` and can change or remove it. The hook gets your own object and not a copy, so return a new `context` when you remove a value. An empty context sends no `params`. When `beforeError` throws, the SDK sends the error without its context. It logs the failure of the hook for the first such error after `init` only. Each later such error also goes out without its context, and without a new log line.
+
+The SDK sends a copy of the context. The copy keeps objects 4 levels deep, with the context as the first level. The result of a `toJSON` method counts as one more level. It keeps 50 entries in each object or array, and 1000 values in total. A deeper object becomes `[Object]` or `[Array]`, and a value after the 1000th becomes `[Truncated]`. The copy takes plain objects and arrays only. Each other object becomes the name of its class, such as `[HTMLInputElement]`, `[KeyboardEvent]` or `[Storage]`, unless it has a `toJSON` method. An error becomes its name and its message, also when it has a `toJSON` method. So pass the fields that you need as plain values, and not an instance of your own class. One limit: a framework can build its own objects as plain objects. Vue does, so the copy takes a Vue component instance or a vnode with its props and its state. The copy does not shorten a string. When the copy is over 32 KB, the SDK sends `{ "value": "[Truncated: over 32 KB]" }` in its place. A hidden tab sends the whole error with `sendBeacon`, which takes 64 KB at most, so this limit leaves room for the stack and the breadcrumbs. The `data` of breadcrumbs has no such limit.
+
+`captureError` does not report a fetch rejection again when the SDK already reported it as a failed request, so the SDK does not send the context of that call. To send details for that failure, report a new error: `captureError(new Error("Order failed", { cause: error }), context)`.
+
 **URL privacy.** The error payload's `environment.url` is scrubbed through `privacy.queryParamsAllowlist`, identically to every other captured URL — raw query params and OAuth fragments never ride along.
 
 **Offline state.** The error payload has `environment.offline: "true"` when `navigator.onLine` is `false` at the moment of the error. An error from an online browser does not have the key.
@@ -205,7 +212,7 @@ Error payloads carry the **last 25 breadcrumbs**; older entries drop as newer on
 | `connectivity` | The browser went offline or online, from the `offline` and `online` events. |
 | `error` | Each captured error, so an earlier error appears in a later one's trail. |
 
-URLs are scrubbed through `privacy.queryParamsAllowlist`, and requests matching `privacy.networkBlocklist` — or going to the AppSignal endpoint — are skipped entirely. Request and response **bodies are never captured**; attach what you need with `addBreadcrumb` instead.
+URLs are scrubbed through `privacy.queryParamsAllowlist`, and requests matching `privacy.networkBlocklist` — or going to the AppSignal endpoint — are skipped entirely. Request and response **bodies are never captured**; attach what you need with `addBreadcrumb` instead. The `data` of a breadcrumb goes through the same copy as the context of an error.
 
 A network breadcrumb reads `<METHOD> <url> <status>` whenever a response arrived, 404s and 500s included. The `(error)` suffix and `data.error: true` mean the request failed at transport level with no response at all.
 
@@ -298,11 +305,12 @@ Other defaults that round out the privacy posture:
 - **HTTP bodies (request and response) are never captured.** No config exposes them.
 - Console messages truncated at 200 chars.
 - No cookies read or written. The SDK keeps a small set of `appsignal_*` keys in `localStorage` / `sessionStorage` for its own bookkeeping; none of them is a user identifier.
+- The `context` of `captureError` goes out with the error. The SDK does not scrub it, so remove in `beforeError` what must not leave the browser. When that hook throws, the context stays in the browser.
 
 **Filtering hooks.** Two early-pipeline callbacks, both run before any buffering:
 
 - `beforeError(event) → IncomingError | null` — fires once per error at the SDK's entry point, before the error breadcrumb is added and before dedupe. Mutate to redact `message`/`stack`/etc.; return `null` to drop (no breadcrumb pollution, no dedupe slot consumed). Sync only — a `Promise` return is detected, logged as a `console.error`, and the event is dropped.
-- `beforeBreadcrumb(breadcrumb) → Breadcrumb | null` — fires once per breadcrumb at insertion (network, click, navigation, console, long_task, visibility, connectivity, error, manual). Mutate to redact `message`/`data`; return `null` to drop.
+- `beforeBreadcrumb(breadcrumb) → Breadcrumb | null` — fires once per breadcrumb at insertion (network, click, navigation, console, long_task, visibility, connectivity, error, manual). Mutate to redact `message`/`data`; return `null` to drop. When the hook throws, the SDK keeps the time and the category of that breadcrumb, replaces its message with `[Removed: beforeBreadcrumb failed]` and removes its data. It logs the failure for the first such breadcrumb after `init` only.
 
 ## React (`@appsignal/browser/react`)
 
@@ -313,7 +321,7 @@ A subpath export of this package — nothing extra to install. `ErrorBoundary` c
 - `fallback` — React node or render function `(error, reset) => ReactNode`. Shown when an error is caught.
 - `onError` — optional callback `(error, componentStack) => void`. Called before sending to AppSignal.
 
-**Error context:** Each captured error includes `componentName` (parsed from the component stack) and `componentStack` (the full React hierarchy at the time of the error) in the `context` field.
+**Error context:** Each captured error includes `componentName` (parsed from the component stack) and `componentStack` (the full React hierarchy at the time of the error) in the `context` field. The SDK sends this context as the `params` of the error, and replaces it with a marker when it is over 32 KB.
 
 **`withErrorBoundary` HOC:** Wraps any component in an `ErrorBoundary`. Same props minus `children`.
 

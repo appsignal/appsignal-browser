@@ -12,7 +12,8 @@ import * as session from "./session.js";
 import { setRouteTemplate } from "./vitals.js";
 import type { Breadcrumb, FrontendTransaction, IncomingError } from "./types.js";
 
-vi.mock("./transport.js", () => ({
+vi.mock("./transport.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./transport.js")>()),
   sendError: vi.fn(),
 }));
 
@@ -736,6 +737,104 @@ describe("errors", () => {
     });
   });
 
+  it("sends the context of a manual report as params", () => {
+    initErrors({ enabled: true, sampleRate: 1.0 }, []);
+
+    reportError(new Error("checkout failed"), { step: "payment", attempt: 2 });
+
+    const payload = sendErrorMock.mock.calls[0][0] as FrontendTransaction;
+    expect(payload.params).toEqual({ step: "payment", attempt: 2 });
+  });
+
+  it("sends no params for a manual report without a context", () => {
+    initErrors({ enabled: true, sampleRate: 1.0 }, []);
+
+    reportError(new Error("checkout failed without a context"));
+
+    expect(sendErrorMock.mock.calls[0][0]).not.toHaveProperty("params");
+  });
+
+  it("sends no params for an empty context", () => {
+    initErrors({ enabled: true, sampleRate: 1.0 }, []);
+
+    reportError(new Error("checkout failed with an empty context"), {});
+
+    expect(sendErrorMock.mock.calls[0][0]).not.toHaveProperty("params");
+  });
+
+  it("reads the context once for the wire and the subscribers", () => {
+    initErrors({ enabled: true, sampleRate: 1.0 }, []);
+    const subscriber = vi.fn();
+    onErrorReported(subscriber);
+    let reads = 0;
+    const context = {
+      get step() {
+        reads++;
+        return "payment";
+      },
+    };
+
+    reportError(new Error("checkout failed with a getter"), context);
+
+    const payload = sendErrorMock.mock.calls[0][0] as FrontendTransaction;
+    expect(payload.params).toEqual({ step: "payment" });
+    expect(subscriber.mock.calls[0][0].context).toEqual({ step: "payment" });
+    expect(reads).toBe(1);
+  });
+
+  it("sends the error with a marker in place of a context over 32 KB", () => {
+    initErrors({ enabled: true, sampleRate: 1.0 }, []);
+
+    // `{"r":"…"}` is 8 bytes plus the string, so this is one byte over 32 KB.
+    reportError(new Error("checkout failed with a large context"), { r: "x".repeat(32_761) });
+
+    const payload = sendErrorMock.mock.calls[0][0] as FrontendTransaction;
+    expect(payload.error.message).toBe("checkout failed with a large context");
+    expect(payload.params).toEqual({ value: "[Truncated: over 32 KB]" });
+  });
+
+  it("keeps a context of exactly 32 KB", () => {
+    initErrors({ enabled: true, sampleRate: 1.0 }, []);
+
+    reportError(new Error("checkout failed with a medium context"), { r: "x".repeat(32_760) });
+
+    const payload = sendErrorMock.mock.calls[0][0] as FrontendTransaction;
+    expect(payload.params).toEqual({ r: "x".repeat(32_760) });
+  });
+
+  it("measures the context in bytes, not in characters", () => {
+    initErrors({ enabled: true, sampleRate: 1.0 }, []);
+
+    // 12 000 euro signs are 36 KB in UTF-8.
+    reportError(new Error("checkout failed with euro signs"), { response: "€".repeat(12_000) });
+
+    const payload = sendErrorMock.mock.calls[0][0] as FrontendTransaction;
+    expect(payload.params).toEqual({ value: "[Truncated: over 32 KB]" });
+  });
+
+  it("sends the context that beforeError returns", () => {
+    initErrors({ enabled: true, sampleRate: 1.0 }, [], undefined, (event) => ({
+      ...event,
+      context: { step: event.context?.step },
+    }));
+
+    reportError(new Error("checkout failed with a card"), { step: "payment", cardNumber: "4111" });
+
+    const payload = sendErrorMock.mock.calls[0][0] as FrontendTransaction;
+    expect(payload.params).toEqual({ step: "payment" });
+  });
+
+  it("prunes a context that points back at itself before it sends the params", () => {
+    initErrors({ enabled: true, sampleRate: 1.0 }, []);
+    const controller: Record<string, unknown> = { identifier: "dropdown" };
+    controller.self = controller;
+
+    reportError(new Error("controller failed to send"), controller);
+
+    const payload = sendErrorMock.mock.calls[0][0] as FrontendTransaction;
+    expect(payload.params).toEqual({ identifier: "dropdown", self: "[Circular]" });
+  });
+
   it("prunes a context that points back at itself before subscribers see it", () => {
     initErrors({ enabled: true, sampleRate: 1.0 }, []);
     const subscriber = vi.fn();
@@ -768,6 +867,37 @@ describe("errors", () => {
     reportError(new Error("controller failed"), controller);
 
     expect(seen[0]).toBe(controller);
+  });
+
+  it("sends the error without its context when beforeError throws", () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    initErrors({ enabled: true, sampleRate: 1.0 }, [], undefined, () => {
+      throw new Error("hook is broken");
+    });
+
+    reportError(new Error("checkout failed in a broken hook"), { cardNumber: "4111" });
+
+    const payload = sendErrorMock.mock.calls[0][0] as FrontendTransaction;
+    expect(payload.error.message).toBe("checkout failed in a broken hook");
+    expect(payload).not.toHaveProperty("params");
+    expect(consoleError).toHaveBeenCalledTimes(1);
+    expect(consoleError.mock.calls[0][0]).toContain("beforeError threw");
+    consoleError.mockRestore();
+  });
+
+  it("logs the failure of the hook once", () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    initErrors({ enabled: true, sampleRate: 1.0 }, [], undefined, () => {
+      throw new Error("hook is broken");
+    });
+
+    reportError(new Error("first failure in a broken hook"));
+    reportError(new Error("second failure in a broken hook"));
+    reportError(new Error("third failure in a broken hook"));
+
+    expect(sendErrorMock).toHaveBeenCalledTimes(3);
+    expect(consoleError).toHaveBeenCalledTimes(1);
+    consoleError.mockRestore();
   });
 
   it("reports the error when beforeError throws", () => {
