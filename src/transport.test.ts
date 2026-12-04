@@ -226,6 +226,14 @@ describe("transport", () => {
     expect(body).not.toMatch(/\\ud[89a-f][0-9a-f]{2}/i);
   });
 
+  it("sends no Referer, which would hold the page URL", () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response());
+
+    sendEvents({ type: "events", session: mockSession, breadcrumbs: [], vitals: [] });
+
+    expect(fetchSpy.mock.calls[0][1]?.referrerPolicy).toBe("no-referrer");
+  });
+
   it("repairs half of an emoji in an events payload", () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response());
 

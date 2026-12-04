@@ -94,7 +94,8 @@ export interface PrivacyConfig {
    *  - the script URL of a long task breadcrumb
    *  - `session_context.page_url` and `session_context.referrer`
    *  - `web_vitals.page_url`
-   *  - the error payload's `environment.url` */
+   *  - the error payload's `environment.url`
+   *  - the page URL in the stack trace of an error */
   queryParamsAllowlist?: string[];
   /** Route patterns whose path segments are redacted in captured URLs, such
    * as `/invite/:token` or `/surveys/:id/:token/**`. A path matches when it
