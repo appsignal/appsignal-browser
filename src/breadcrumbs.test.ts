@@ -12,7 +12,7 @@ import {
 } from "./breadcrumbs.js";
 import { initNetworkHook, destroyNetworkHook } from "./network-hook.js";
 import { traceIdForRequest } from "./tracing.js";
-import { timeOrigin, logError } from "./utils.js";
+import { timeOrigin, logError, setPathRedactions } from "./utils.js";
 import type { ResolvedConfig } from "./types.js";
 
 vi.mock("./errors.js", () => ({
@@ -1171,6 +1171,23 @@ describe("network resource timing correlation", () => {
     destroyNetworkHook();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+
+  it("scrubs the script URL of a long task", () => {
+    setPathRedactions(["/s/:token/**"]);
+    initBreadcrumbs({ ...defaultBreadcrumbConfig, longTasks: true }, ["http://localhost/ingest/browser"], []);
+    const observer = observers.find((o) => (o.args as { type?: string })?.type === "long-animation-frame");
+
+    observer!.cb({
+      getEntries: () => [
+        { duration: 120, scripts: [{ sourceURL: "https://app.com/s/s3cr3t?key=k", sourceFunctionName: "run" }] },
+      ],
+    });
+    setPathRedactions([]);
+
+    const longTask = getSnapshot().find((b) => b.category === "long_task");
+    expect(longTask?.data?.source_url).toBe("https://app.com/s/:token");
+    expect(JSON.stringify(longTask)).not.toMatch(/s3cr3t|key=k/);
   });
 
   it("observes resource timing with buffered:true to capture pre-init entries", () => {

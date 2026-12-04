@@ -1006,7 +1006,8 @@ function initLongTasks(): void {
           const scripts = Array.isArray(raw.scripts) ? raw.scripts : [];
           const top = scripts[0] as Record<string, unknown> | undefined;
 
-          const sourceURL = typeof top?.sourceURL === "string" ? top.sourceURL : "";
+          const sourceURL =
+            typeof top?.sourceURL === "string" ? scrubUrl(top.sourceURL, queryParamsAllowlist) : "";
           const sourceFn = typeof top?.sourceFunctionName === "string" ? top.sourceFunctionName : "";
           const invoker = typeof top?.invoker === "string" ? top.invoker : "";
 

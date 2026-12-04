@@ -60,6 +60,7 @@ interface BrowserConfig {
   };
   privacy?: {
     queryParamsAllowlist?: string[];  // glob list, default: [] (strip all)
+    redactPaths?: string[];           // route patterns, default: [] (paths unchanged)
     networkBlocklist?: string[];      // glob URL patterns — request never recorded
     dom?: {
       maskText?: string[];         // CSS selectors — text content masked
@@ -139,7 +140,8 @@ unchanged for application code.
 **Trace headers and CORS.** When the SDK starts a trace for a matching request,
 it sends two headers: `traceparent` and `tracestate`. The `tracestate` header
 carries the `serviceName` and the route: the template from `setRouteTemplate`,
-or the page path when no template is set. The backend uses them to show the
+else the `privacy.redactPaths` pattern that matches the page, else the page
+path. The backend uses them to show the
 browser as the caller of its spans. A cross-origin backend must allow both
 headers, for example
 `Access-Control-Allow-Headers: traceparent, tracestate`. If it allows only
@@ -174,7 +176,7 @@ The SDK sends a copy of the context. The copy keeps objects 4 levels deep, with 
 
 **Offline state.** The error payload has `environment.offline: "true"` when `navigator.onLine` is `false` at the moment of the error. An error from an online browser does not have the key.
 
-**Error grouping (`action`).** Errors group server-side by `action`, which is the `setRouteTemplate()` template (e.g. `/users/:id`) when set, otherwise the raw `location.pathname`. Declaring a template keeps ID-heavy routes from fragmenting into one error group per id — the same route key vitals attribution uses.
+**Error grouping (`action`).** Errors group server-side by `action`, which is the `setRouteTemplate()` template (e.g. `/users/:id`) when set, else the `privacy.redactPaths` pattern that matches the page, else the raw `location.pathname`. Declaring a template keeps ID-heavy routes from fragmenting into one error group per id — the same route key vitals attribution uses.
 
 **Error tags.** The wire payload's `tags` map carries only what the host set via `setTags()` — arbitrary string key-values, coerced to strings (server-truncated to 256 bytes), capped at 32 keys. The SDK injects no identity of its own.
 
@@ -248,7 +250,7 @@ Collection starts when `init()` runs, so a GDPR-style consent gate is a matter o
 
 ### Privacy and PII
 
-**`queryParamsAllowlist`** scrubs every captured URL — network and navigation breadcrumbs, `page_url`, `referrer`, each vital's `page_url`, and the error payload's `environment.url`. Param names are glob-matched, and the default `[]` strips all of them.
+**`queryParamsAllowlist`** scrubs every captured URL — network, navigation and long task breadcrumbs, `page_url`, `referrer`, each vital's `page_url`, and the error payload's `environment.url`. Param names are glob-matched, and the default `[]` strips all of them.
 
 A page URL also loses its trailing slash, so `/checkout` and `/checkout/` report as one page. This applies to `page_url`, each vital's `page_url` and `environment.url`. A breadcrumb and `referrer` keep the URL as it occurred.
 
@@ -262,13 +264,44 @@ https://example.com/dashboard?utm_source=email&token=abc
   → https://example.com/dashboard?utm_source=email
 
 https://example.com/checkout#/payment
-  → unchanged — `#/` and `#!/` hash routes and plain anchors are kept verbatim
+  → unchanged — `#/` and `#!/` hash routes and plain anchors are kept verbatim, apart from `redactPaths`
 
 https://example.com/callback#access_token=ey…&token_type=bearer
   → https://example.com/callback
 ```
 
 That last case is the point of the fragment handling: an OAuth implicit-flow token never reaches us, while `#/route` apps keep working.
+
+**`redactPaths`** removes secrets from the path of each URL that `queryParamsAllowlist` scrubs, and from the path of a `#/` or `#!/` hash route. Use it when a path holds a token or a personal identifier. Each entry is a route pattern:
+
+- A literal segment, such as `invite`, must be equal to the segment in the path.
+- `:name` matches any one segment, and the SDK sends `:name` in its place.
+- `*` matches any one segment, and the SDK keeps it.
+- A final `**` matches the rest of the path, also when it is empty, and the SDK keeps it.
+- A host before the first slash, such as `api.example.com/v1/:token`, limits the pattern to that host, on each port. Add a port, such as `api.example.com:8443/v1/:token`, to limit it to that port. Without a host, the pattern applies to every host.
+
+These patterns are not globs. A `*` or `:name` matches exactly one segment, and never an empty one. A `**` is allowed only at the end. A host cannot contain `*`, and it needs a dot unless it is `localhost` or an IPv6 address. So `invite/:token`, without its leading slash, is invalid. Write a host as the browser stores it: an international domain in punycode, and without a final dot. Write a literal segment as it appears in the address bar, such as `/café/:token`, or encoded with uppercase hex, such as `/caf%C3%A9/:token`.
+
+A path matches only when it has the same number of segments as the pattern, unless the pattern ends in `**`. The first pattern that matches applies. A path that matches no pattern goes out unchanged. The SDK logs and skips an invalid pattern.
+
+```
+redactPaths: ["/invite/:token", "/measurements/:uuid/:token/:locale/**"]
+
+https://example.com/invite/abc123
+  → https://example.com/invite/:token
+
+https://example.com/invite/abc123/accept
+  → unchanged: one segment more than the pattern
+
+https://example.com/measurements/7f3c/s3cr3t/en/step/2
+  → https://example.com/measurements/:uuid/:token/:locale/step/2
+```
+
+When you set no route template, the pattern that matches the page path is also its route. Errors group by it, vitals aggregate by it, and the `tracestate` header names it. So a secret in the path does not make one error group for each value. A template from `setRouteTemplate` wins over the pattern. A hash route does not give a route.
+
+Send a fixed name such as `:token` for each secret. Do not try to keep part of the value, for example a hash of it. Such a value still makes one group for each user. If a segment after the secret holds an identifier too, redact that segment as well.
+
+A stack trace holds the page URL when the error comes from an inline script or an inline event handler. The SDK scrubs that URL in the stack with `redactPaths` and `queryParamsAllowlist`. It scrubs both the page URL when `init` ran and the current page URL. Other text that holds a URL, such as an error message or a console line, is not scrubbed. Scrub it with the filtering hooks below.
 
 **`networkBlocklist`** is glob-matched against host + pathname, where `*` spans a single path segment and `**` spans any number. The request still happens — it just leaves no breadcrumb.
 
@@ -304,6 +337,7 @@ Other defaults that round out the privacy posture:
 
 - **HTTP bodies (request and response) are never captured.** No config exposes them.
 - Console messages truncated at 200 chars.
+- The SDK's own requests send no `Referer` header, which would hold the page URL. A request that the SDK sends with `sendBeacon`, when the tab is hidden, cannot set this. For that request, the `Referrer-Policy` of your page applies.
 - No cookies read or written. The SDK keeps a small set of `appsignal_*` keys in `localStorage` / `sessionStorage` for its own bookkeeping; none of them is a user identifier.
 - The `context` of `captureError` goes out with the error. The SDK does not scrub it, so remove in `beforeError` what must not leave the browser. When that hook throws, the context stays in the browser.
 

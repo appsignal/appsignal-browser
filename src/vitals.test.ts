@@ -30,6 +30,7 @@ import {
   markVitalsNavigation,
   setRouteTemplate,
 } from "./vitals.js";
+import { setPathRedactions } from "./utils.js";
 
 // --- PerformanceObserver mock: route entries to whoever observed the type ---
 const observers: Record<string, (entries: unknown[]) => void> = {};
@@ -359,6 +360,31 @@ describe("vitals", () => {
       emitInteractions([{ interactionId: 1, duration: 900, startTime: 100 }]);
       finalizeRouteVitals();
       expect(drainVitals()).toHaveLength(0);
+    });
+  });
+
+  describe("redactPaths", () => {
+    afterEach(() => {
+      setPathRedactions([]);
+    });
+
+    it("ships the pattern that matches as page_url when no template is set", () => {
+      setLocation("https://example.com/invite/s3cr3t");
+      setPathRedactions(["/invite/:token"]);
+      initVitals([]);
+      emitShifts([{ value: 0.05, startTime: 100 }]);
+      finalizeRouteVitals();
+      expect(drainVitals().find((v) => v.name === "CLS")?.page_url).toBe("/invite/:token");
+    });
+
+    it("lets a template win over the pattern", () => {
+      setLocation("https://example.com/invite/s3cr3t");
+      setPathRedactions(["/invite/:token"]);
+      initVitals([]);
+      setRouteTemplate("/invite/:code");
+      emitShifts([{ value: 0.05, startTime: 100 }]);
+      finalizeRouteVitals();
+      expect(drainVitals().find((v) => v.name === "CLS")?.page_url).toBe("/invite/:code");
     });
   });
 

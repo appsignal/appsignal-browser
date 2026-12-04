@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { init, destroy, endSession, setUser, clearUser, setTags, clearTags, addBreadcrumb, captureError, flush } from "./index.js";
 import { RingBuffer } from "./ring-buffer.js";
+import { scrubUrl } from "./utils.js";
 
 // jsdom's Blob may lack .text(); polyfill via FileReader so the sendBeacon
 // mock below can read body strings out of beacon calls.
@@ -596,6 +597,28 @@ describe("SDK integration", () => {
     expect(errorPayloads[0].body).toContain("x".repeat(199));
     expect(errorPayloads[0].body).not.toMatch(/\\ud[89a-f][0-9a-f]{2}/i);
     consoleError.mockRestore();
+  });
+
+  it("redacts the page path of an error with privacy.redactPaths", () => {
+    history.pushState(null, "", "/invite/s3cr3t");
+    init({ key: "test-key", privacy: { redactPaths: ["/invite/:token"] } });
+
+    captureError(new Error("invite failed"));
+    history.pushState(null, "", "/");
+
+    const errorPayloads = sentPayloads.filter(p => p.url.includes("/errors"));
+    expect(errorPayloads).toHaveLength(1);
+    expect(errorPayloads[0].body).not.toContain("s3cr3t");
+    expect(JSON.parse(errorPayloads[0].body).action).toBe("/invite/:token");
+  });
+
+  it("stops redacting paths after destroy", () => {
+    init({ key: "test-key", privacy: { redactPaths: ["/invite/:token"] } });
+    expect(scrubUrl("https://app.com/invite/abc", [])).toBe("https://app.com/invite/:token");
+
+    destroy();
+
+    expect(scrubUrl("https://app.com/invite/abc", [])).toBe("https://app.com/invite/abc");
   });
 
   it("sends the context of captureError as the params of the error", () => {
