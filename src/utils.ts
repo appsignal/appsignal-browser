@@ -84,6 +84,7 @@ const MAX_JSON_ENTRIES = 50;
 // gets there without trying, and the copy runs on the error path, where the
 // SDK must stay out of the host's way. This caps the whole walk.
 const MAX_JSON_NODES = 1000;
+const ERROR_TAGS = ["[object Error]", "[object DOMException]"];
 
 /** Copy a host-supplied value into a shape `JSON.stringify` can serialize.
  *
@@ -116,6 +117,13 @@ function classMarker(object: object): string {
   return `[${typeof name === "string" && name ? name : "Object"}]`;
 }
 
+/** A real error, and not each object that has a `name` and a `message`: an
+ * instance of a host class or a `dataset` can have both. The tag check holds
+ * for an error of another frame. */
+function isError(object: object): boolean {
+  return object instanceof Error || ERROR_TAGS.includes(Object.prototype.toString.call(object));
+}
+
 function copyValue(value: unknown, depth: number, ancestors: object[], budget: NodeBudget): unknown {
   // Every copied value costs a node, leaves included. Charging containers
   // alone would leave the real bound at MAX_JSON_NODES × MAX_JSON_ENTRIES.
@@ -142,7 +150,7 @@ function copyValue(value: unknown, depth: number, ancestors: object[], budget: N
     // It comes before `toJSON`: the one of an Axios error returns the request
     // config, with the request body.
     const isData = Array.isArray(object) || isPlainObject(object);
-    const error = isData ? undefined : errorLike(object);
+    const error = !isData && isError(object) ? errorLike(object) : undefined;
     if (error) return { name: error.name, message: error.message };
 
     // `JSON.stringify` asks for `toJSON` first, so honour it: a Date, a Luxon

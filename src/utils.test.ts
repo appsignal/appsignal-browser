@@ -661,6 +661,42 @@ describe("pruneForJson", () => {
     });
   });
 
+  it("replaces an instance of a class that has a name and a message with the name of its class", () => {
+    class Toast {
+      name = "signup";
+      message = "Welcome, alice@example.com";
+    }
+
+    expect(pruneForJson({ toast: new Toast() })).toEqual({ toast: "[Toast]" });
+  });
+
+  it("replaces a dataset that has a name and a message with the name of its class", () => {
+    const element = document.createElement("div");
+    element.dataset.name = "signup";
+    element.dataset.message = "Welcome, alice@example.com";
+
+    expect(pruneForJson({ dataset: element.dataset })).toEqual({ dataset: "[DOMStringMap]" });
+  });
+
+  it.each([
+    ["an error", (frame: Window & typeof globalThis) => new frame.TypeError("no network"), "TypeError"],
+    [
+      "a DOMException",
+      (frame: Window & typeof globalThis) => new frame.DOMException("The request was aborted", "AbortError"),
+      "AbortError",
+    ],
+  ])("keeps the name and the message of %s of another frame", (_name, build, expectedName) => {
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    const foreign = build(frame.contentWindow as Window & typeof globalThis);
+
+    expect(foreign instanceof Error).toBe(false);
+    expect(pruneForJson({ cause: foreign })).toEqual({
+      cause: { name: expectedName, message: foreign.message },
+    });
+    frame.remove();
+  });
+
   it("keeps a plain object of another frame", () => {
     const frame = document.createElement("iframe");
     document.body.append(frame);
