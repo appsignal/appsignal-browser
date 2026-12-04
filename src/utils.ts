@@ -311,19 +311,30 @@ interface PathRule {
 
 let pathRules: PathRule[] = [];
 
+const PORT = /:\d+$/;
+
+/** A host without a dot is most often a path that lost its leading slash, so
+ * `invite/:token` is invalid. `localhost` and an IPv6 address are hosts. */
+function isValidHost(host: string): boolean {
+  const name = host.replace(PORT, "");
+  return !host.includes("*") && (name.includes(".") || name === "localhost" || name.startsWith("["));
+}
+
+function isValidSegment(segment: string, isLast: boolean): boolean {
+  if (segment === "" || segment === ":") return false;
+  if (segment === "**") return isLast;
+  return segment === "*" || !segment.includes("*");
+}
+
 /** A pattern is `/literal/:name/*` with an optional final `**`, and an
- * optional host before its first slash. An empty segment, a `**` before the
- * end or a glob in the host makes it invalid. */
+ * optional host before its first slash. */
 function compilePathRule(pattern: unknown): PathRule | null {
   if (typeof pattern !== "string") return null;
   const slash = pattern.indexOf("/");
-  if (slash === -1 || pattern.slice(0, slash).includes("*")) return null;
+  if (slash === -1 || (slash > 0 && !isValidHost(pattern.slice(0, slash)))) return null;
   const route = stripTrailingSlash(pattern.slice(slash));
   const segments = route.split("/").slice(1);
-  const isValid = segments.every(
-    (segment, index) =>
-      segment !== "" && segment !== ":" && (segment !== "**" || index === segments.length - 1),
-  );
+  const isValid = segments.every((segment, index) => isValidSegment(segment, index === segments.length - 1));
   if (!isValid) return null;
   return { host: slash === 0 ? null : pattern.slice(0, slash).toLowerCase(), segments, route };
 }
@@ -346,7 +357,7 @@ export function setPathRedactions(patterns: string[]): void {
   }
 }
 
-/** The path that a URL gives is percent-encoded, and a pattern is not. */
+/** The path that a URL gives is percent-encoded, and a pattern can be either. */
 function decodeSegment(part: string): string {
   try {
     return decodeURIComponent(part);
@@ -374,10 +385,13 @@ function redactSegments(rule: PathRule, parts: string[]): string[] | null {
   return redacted;
 }
 
-/** A pattern without a port matches each port of its host. */
+/** A pattern without a port matches each port of its host. The URL parser
+ * removes a default port, so a pattern that names `:443` or `:80` also
+ * matches a host without a port. */
 function isHostMatch(rule: PathRule, host: string): boolean {
-  if (rule.host === null) return true;
-  return rule.host === host || (!/:\d+$/.test(rule.host) && rule.host === host.replace(/:\d+$/, ""));
+  if (rule.host === null || rule.host === host) return true;
+  if (!PORT.test(rule.host)) return rule.host === host.replace(PORT, "");
+  return !PORT.test(host) && rule.host.replace(/:(80|443)$/, "") === host;
 }
 
 function matchPathRule(host: string, path: string): { path: string; route: string } | null {

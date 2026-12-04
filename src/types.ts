@@ -91,6 +91,7 @@ export interface PrivacyConfig {
    *  - network breadcrumb URLs and automatic request-error URLs
    *  - SPA navigation breadcrumbs (`data.from`, `data.to`)
    *  - the scroll depth breadcrumb URL
+   *  - the script URL of a long task breadcrumb
    *  - `session_context.page_url` and `session_context.referrer`
    *  - `web_vitals.page_url`
    *  - the error payload's `environment.url` */
@@ -102,7 +103,8 @@ export interface PrivacyConfig {
    * segment matches any one segment and keeps it. A final `**` matches the
    * rest of the path, also when it is empty, and keeps it. Start a pattern
    * with a host (`api.example.com/v1/:token`) to match that host only, on
-   * each port unless the pattern names one. A host cannot be a glob. The
+   * each port unless the pattern names one. A host cannot be a glob, and it
+   * needs a dot unless it is `localhost` or an IPv6 address. The
    * first pattern that matches applies. An invalid pattern is logged and
    * skipped.
    *

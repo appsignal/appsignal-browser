@@ -250,7 +250,7 @@ Collection starts when `init()` runs, so a GDPR-style consent gate is a matter o
 
 ### Privacy and PII
 
-**`queryParamsAllowlist`** scrubs every captured URL — network and navigation breadcrumbs, `page_url`, `referrer`, each vital's `page_url`, and the error payload's `environment.url`. Param names are glob-matched, and the default `[]` strips all of them.
+**`queryParamsAllowlist`** scrubs every captured URL — network, navigation and long task breadcrumbs, `page_url`, `referrer`, each vital's `page_url`, and the error payload's `environment.url`. Param names are glob-matched, and the default `[]` strips all of them.
 
 A page URL also loses its trailing slash, so `/checkout` and `/checkout/` report as one page. This applies to `page_url`, each vital's `page_url` and `environment.url`. A breadcrumb and `referrer` keep the URL as it occurred.
 
@@ -280,7 +280,7 @@ That last case is the point of the fragment handling: an OAuth implicit-flow tok
 - A final `**` matches the rest of the path, also when it is empty, and the SDK keeps it.
 - A host before the first slash, such as `api.example.com/v1/:token`, limits the pattern to that host, on each port. Add a port, such as `api.example.com:8443/v1/:token`, to limit it to that port. Without a host, the pattern applies to every host.
 
-These patterns are not globs. A `*` or `:name` matches exactly one segment, and never an empty one. A `**` is allowed only at the end. A host cannot contain `*`. Write a literal segment as it appears in the address bar: `/café/:token` matches the percent-encoded path.
+These patterns are not globs. A `*` or `:name` matches exactly one segment, and never an empty one. A `**` is allowed only at the end. A host cannot contain `*`, and it needs a dot unless it is `localhost` or an IPv6 address. So `invite/:token`, without its leading slash, is invalid. Write a host as the browser stores it: an international domain in punycode, and without a final dot. Write a literal segment as it appears in the address bar, such as `/café/:token`, or encoded with uppercase hex, such as `/caf%C3%A9/:token`.
 
 A path matches only when it has the same number of segments as the pattern, unless the pattern ends in `**`. The first pattern that matches applies. A path that matches no pattern goes out unchanged. The SDK logs and skips an invalid pattern.
 

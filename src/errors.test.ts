@@ -496,6 +496,18 @@ describe("errors", () => {
       expect(payload.environment.url).toBe("https://app.example.com/invite/:token");
       expect(payload.action).toBe("/invite/:token");
     });
+
+    it("groups by the route template over the pattern", () => {
+      setLocation("https://app.example.com/invite/s3cr3t");
+      setPathRedactions(["/invite/:token"]);
+      initErrors({ enabled: true, sampleRate: 1.0 }, []);
+      setRouteTemplate("/invite/:code");
+      fireError("boom");
+      setPathRedactions([]);
+
+      const payload = sendErrorMock.mock.calls[0][0] as FrontendTransaction;
+      expect(payload.action).toBe("/invite/:code");
+    });
   });
 
   describe("environment.offline", () => {

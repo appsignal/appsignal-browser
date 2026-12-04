@@ -519,6 +519,27 @@ describe("redactPaths", () => {
     expect(scrubUrl("https://api.example.com:8443/v1/abc", [])).toBe("https://api.example.com:8443/v1/:token");
   });
 
+  it("matches a host without a port when the pattern names a default port", () => {
+    setPathRedactions(["app.example.com:443/invite/:token"]);
+
+    expect(scrubUrl("https://app.example.com/invite/abc", [])).toBe("https://app.example.com/invite/:token");
+  });
+
+  it("matches a literal segment that the pattern percent-encodes", () => {
+    setPathRedactions(["/caf%C3%A9/:token"]);
+
+    expect(scrubUrl("https://app.com/café/abc", [])).toBe("https://app.com/caf%C3%A9/:token");
+  });
+
+  it("skips and logs a pattern without its leading slash and a * inside a segment", () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    setPathRedactions(["invite/:token", "/a**/:token", "/a*/:token", "localhost:3000/invite/:token"]);
+
+    expect(consoleError).toHaveBeenCalledTimes(3);
+    expect(scrubUrl("http://localhost:3000/invite/abc", [])).toBe("http://localhost:3000/invite/:token");
+  });
+
   it("matches a literal segment that the URL percent-encodes", () => {
     setPathRedactions(["/café/:token"]);
 
