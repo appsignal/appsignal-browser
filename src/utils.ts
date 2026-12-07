@@ -316,7 +316,7 @@ const PORT = /:\d+$/;
 /** A host without a dot is most often a path that lost its leading slash, so
  * `invite/:token` is invalid. `localhost` and an IPv6 address are hosts. */
 function isValidHost(host: string): boolean {
-  const name = host.replace(PORT, "");
+  const name = host.replace(PORT, "").toLowerCase();
   return !host.includes("*") && (name.includes(".") || name === "localhost" || name.startsWith("["));
 }
 

@@ -1009,7 +1009,10 @@ function initLongTasks(): void {
           const sourceURL =
             typeof top?.sourceURL === "string" ? scrubUrl(top.sourceURL, queryParamsAllowlist) : "";
           const sourceFn = typeof top?.sourceFunctionName === "string" ? top.sourceFunctionName : "";
-          const invoker = typeof top?.invoker === "string" ? top.invoker : "";
+          // For a script, the invoker is its URL. For an event, it is a name
+          // such as `BUTTON#pay.onclick`, which is not a URL.
+          const rawInvoker = typeof top?.invoker === "string" ? top.invoker : "";
+          const invoker = /^https?:\/\//.test(rawInvoker) ? scrubUrl(rawInvoker, queryParamsAllowlist) : rawInvoker;
 
           const attribution = sourceURL
             ? `${sourceFn || "anonymous"} (${sourceURL.split("/").pop()})`

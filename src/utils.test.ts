@@ -534,7 +534,7 @@ describe("redactPaths", () => {
   it("skips and logs a pattern without its leading slash and a * inside a segment", () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    setPathRedactions(["invite/:token", "/a**/:token", "/a*/:token", "localhost:3000/invite/:token"]);
+    setPathRedactions(["invite/:token", "/a**/:token", "/a*/:token", "LOCALHOST:3000/invite/:token"]);
 
     expect(consoleError).toHaveBeenCalledTimes(3);
     expect(scrubUrl("http://localhost:3000/invite/abc", [])).toBe("http://localhost:3000/invite/:token");

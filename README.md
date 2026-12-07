@@ -301,7 +301,7 @@ When you set no route template, the pattern that matches the page path is also i
 
 Send a fixed name such as `:token` for each secret. Do not try to keep part of the value, for example a hash of it. Such a value still makes one group for each user. If a segment after the secret holds an identifier too, redact that segment as well.
 
-A stack trace holds the page URL when the error comes from an inline script or an inline event handler. The SDK scrubs that URL in the stack with `redactPaths` and `queryParamsAllowlist`. It scrubs both the page URL when `init` ran and the current page URL. Other text that holds a URL, such as an error message or a console line, is not scrubbed. Scrub it with the filtering hooks below.
+A stack trace holds the page URL when the error comes from an inline script or an inline event handler. The SDK scrubs that URL in the stack with `redactPaths` and `queryParamsAllowlist`. It scrubs both the page URL when `init` ran and the current page URL. In a single-page app, a frame of an inline handler that the browser compiled on another page URL keeps that URL. Other text that holds a URL, such as an error message or a console line, is not scrubbed. Scrub it with the filtering hooks below.
 
 **`networkBlocklist`** is glob-matched against host + pathname, where `*` spans a single path segment and `**` spans any number. The request still happens — it just leaves no breadcrumb.
 
@@ -337,7 +337,7 @@ Other defaults that round out the privacy posture:
 
 - **HTTP bodies (request and response) are never captured.** No config exposes them.
 - Console messages truncated at 200 chars.
-- The SDK's own requests send no `Referer` header, which would hold the page URL. A request that the SDK sends with `sendBeacon`, when the tab is hidden, cannot set this. For that request, the `Referrer-Policy` of your page applies.
+- The SDK's own requests send no `Referer` header, which would hold the page URL. A request that the SDK sends with `sendBeacon` cannot set this. For that request, the `Referrer-Policy` of your page applies.
 - No cookies read or written. The SDK keeps a small set of `appsignal_*` keys in `localStorage` / `sessionStorage` for its own bookkeeping; none of them is a user identifier.
 - The `context` of `captureError` goes out with the error. The SDK does not scrub it, so remove in `beforeError` what must not leave the browser. When that hook throws, the context stays in the browser.
 

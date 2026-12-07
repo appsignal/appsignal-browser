@@ -1180,14 +1180,26 @@ describe("network resource timing correlation", () => {
 
     observer!.cb({
       getEntries: () => [
-        { duration: 120, scripts: [{ sourceURL: "https://app.com/s/s3cr3t?key=k", sourceFunctionName: "run" }] },
+        {
+          duration: 120,
+          scripts: [
+            {
+              sourceURL: "https://app.com/s/s3cr3t?key=k",
+              sourceFunctionName: "run",
+              invoker: "https://app.com/s/s3cr3t?key=k",
+            },
+          ],
+        },
+        { duration: 90, scripts: [{ invoker: "BUTTON#pay.onclick" }] },
       ],
     });
     setPathRedactions([]);
 
-    const longTask = getSnapshot().find((b) => b.category === "long_task");
+    const [longTask, handlerTask] = getSnapshot().filter((b) => b.category === "long_task");
     expect(longTask?.data?.source_url).toBe("https://app.com/s/:token");
+    expect(longTask?.data?.invoker).toBe("https://app.com/s/:token");
     expect(JSON.stringify(longTask)).not.toMatch(/s3cr3t|key=k/);
+    expect(handlerTask?.data?.invoker).toBe("BUTTON#pay.onclick");
   });
 
   it("observes resource timing with buffered:true to capture pre-init entries", () => {

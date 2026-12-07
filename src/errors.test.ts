@@ -531,6 +531,49 @@ describe("errors", () => {
       expect(payload.error.backtrace).toEqual(["Error: boom", "    at https://app.example.com/invite/:token:3:9"]);
     });
 
+    it("scrubs a current URL that the URL at init starts", () => {
+      setLocation("https://app.example.com/invite/s3cr3t");
+      setPathRedactions(["/invite/:token"]);
+      initErrors({ enabled: true, sampleRate: 1.0 }, []);
+      setLocation("https://app.example.com/invite/s3cr3t?email=bob@x.com");
+      fireError("boom", "Error: boom\n    at onclick (https://app.example.com/invite/s3cr3t?email=bob@x.com:3:9)");
+      setPathRedactions([]);
+
+      const payload = sendErrorMock.mock.calls[0][0] as FrontendTransaction;
+      expect(payload.error.backtrace[1]).toBe("    at onclick (https://app.example.com/invite/:token:3:9)");
+    });
+
+    it("keeps a script URL that the page URL starts", () => {
+      setLocation("https://app.example.com/p/abc");
+      setPathRedactions(["/p/:id"]);
+      initErrors({ enabled: true, sampleRate: 1.0 }, []);
+      fireError("boom", "Error: boom\n    at run (https://app.example.com/p/abc.js:1:2)");
+      setPathRedactions([]);
+
+      const payload = sendErrorMock.mock.calls[0][0] as FrontendTransaction;
+      expect(payload.error.backtrace[1]).toBe("    at run (https://app.example.com/p/abc.js:1:2)");
+    });
+
+    it("scrubs a frame that keeps the fragment of the page URL", () => {
+      setLocation("https://app.example.com/callback#access_token=s3cr3t");
+      initErrors({ enabled: true, sampleRate: 1.0 }, []);
+      fireError("boom", "Error: boom\n    @https://app.example.com/callback#access_token=s3cr3t:4:1");
+
+      const payload = sendErrorMock.mock.calls[0][0] as FrontendTransaction;
+      expect(payload.error.backtrace[1]).toBe("    @https://app.example.com/callback:4:1");
+    });
+
+    it("writes a scrubbed URL with a dollar sign as it is", () => {
+      setLocation("https://app.example.com/pay$&/s3cr3t");
+      setPathRedactions(["/*/:token"]);
+      initErrors({ enabled: true, sampleRate: 1.0 }, []);
+      fireError("boom", "Error: boom\n    at https://app.example.com/pay$&/s3cr3t:2:7");
+      setPathRedactions([]);
+
+      const payload = sendErrorMock.mock.calls[0][0] as FrontendTransaction;
+      expect(payload.error.backtrace[1]).toBe("    at https://app.example.com/pay$&/:token:2:7");
+    });
+
     it("groups by the route template over the pattern", () => {
       setLocation("https://app.example.com/invite/s3cr3t");
       setPathRedactions(["/invite/:token"]);

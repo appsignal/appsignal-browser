@@ -143,7 +143,7 @@ export function initErrors(
 
   config = resolved;
   allowlist = queryParamsAllowlist;
-  pageUrlAtInit = withoutFragment(location.href);
+  pageUrlAtInit = location.href;
   appVersion = version;
   serviceName = service;
   networkBlocklist = blockedRequests;
@@ -477,6 +477,10 @@ function actionForBreadcrumb(
 
 const SDK_MARKERS = ["@appsignal/browser", "browser.umd.js", "browser.esm.js"];
 
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 function withoutFragment(url: string): string {
   const hashStart = url.indexOf("#");
   return hashStart === -1 ? url : url.slice(0, hashStart);
@@ -484,12 +488,17 @@ function withoutFragment(url: string): string {
 
 /** An inline script or an inline event handler has the page URL as its file
  * in a stack frame. A script that ran before a `pushState` has the earlier
- * URL, so the URL at init is scrubbed too. */
+ * URL, so the URL at init is scrubbed too. A URL is replaced only where a line
+ * number follows it: a page URL can start a longer URL, such as the same URL
+ * with a query or a script next to the page, and that URL must not change. */
 function scrubStack(stack: string): string {
+  const urls = [pageUrlAtInit, location.href].flatMap((url) => [url, withoutFragment(url)]);
   let scrubbed = stack;
-  for (const url of new Set([pageUrlAtInit, withoutFragment(location.href)])) {
+  for (const url of new Set(urls)) {
     const safe = url ? scrubUrl(url, allowlist) : url;
-    if (safe !== url) scrubbed = scrubbed.split(url).join(safe);
+    if (safe !== url) {
+      scrubbed = scrubbed.replace(new RegExp(`${escapeRegExp(url)}(?=:\\d)`, "g"), () => safe);
+    }
   }
   return scrubbed;
 }
