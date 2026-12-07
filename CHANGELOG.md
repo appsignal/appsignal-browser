@@ -1,5 +1,13 @@
 # AppSignal for Browsers Changelog
 
+## 1.0.0-beta.12
+
+_Published on 2026-12-07._
+
+### Fixed
+
+- Send a failed `fetch` that the app reports. In Chrome, the stack of a failed request starts in the SDK's `fetch` wrapper. The SDK took this error for one of its own and dropped it, both from `captureError` and as an unhandled rejection. The SDK now sends it, without the wrapper frame in the backtrace. The SDK does not change this for a cancelled request. (patch [6436fef](https://github.com/appsignal/appsignal-browser/commit/6436fefdf710ff94dbb639a2e88f9b96c9472540))
+
 ## 1.0.0-beta.11
 
 _Published on 2026-12-07._
