@@ -13,6 +13,7 @@ import { addBreadcrumb, getErrorBreadcrumbs } from "./breadcrumbs.js";
 import { BEACON_MAX_BYTES, byteSize, sendError } from "./transport.js";
 import { currentRoute } from "./vitals.js";
 import type { RequestResult } from "./network-hook.js";
+import { isRequestFailure } from "./network-hook.js";
 import { scrubPageUrl, scrubUrl, safeUrl, globMatch, errorLike, pruneRecordForJson, applyHook, logError, isOwnLogLine, attemptCleanup } from "./utils.js";
 
 // Subscribers fired after an error has cleared every gate (sample_rate,
@@ -156,7 +157,7 @@ export function initErrors(
       event.filename,
       event.lineno,
       event.colno,
-      event.error?.stack,
+      stackOf(event.error, event.error?.stack),
       undefined,
       event.error?.name,
     );
@@ -176,7 +177,7 @@ export function initErrors(
       undefined,
       undefined,
       undefined,
-      asError?.stack,
+      stackOf(reason, asError?.stack),
       undefined,
       asError?.name,
     );
@@ -219,7 +220,7 @@ export function reportError(
     undefined,
     undefined,
     undefined,
-    error.stack,
+    stackOf(error, error.stack),
     context,
     error.name,
   );
@@ -501,6 +502,14 @@ function scrubStack(stack: string): string {
     }
   }
   return scrubbed;
+}
+
+function stackOf(error: unknown, stack?: string): string | undefined {
+  if (!stack || !isRequestFailure(error)) return stack;
+  return stack
+    .split("\n")
+    .filter((line) => !SDK_MARKERS.some((marker) => line.includes(marker)))
+    .join("\n");
 }
 
 function isOwnError(filename?: string, stack?: string): boolean {

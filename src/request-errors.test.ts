@@ -145,6 +145,77 @@ describe("request failure traces", () => {
     expect(reports[1].trace_id).toBeUndefined();
   });
 
+  describe("a fetch rejection the host reports itself", () => {
+    const failedFetch = () => {
+      const failure = new TypeError("Failed to fetch");
+      failure.stack = [
+        "TypeError: Failed to fetch",
+        "    at window.fetch (https://unpkg.com/@appsignal/browser@1.0.0/dist/browser.umd.js:1000:32)",
+        "    at submit (https://shop.example/app.js:10:5)",
+      ].join("\n");
+      respond = async () => { throw failure; };
+      return failure;
+    };
+
+    it("sends a captureError with its context and without the SDK frame", async () => {
+      const failure = failedFetch();
+      init(config({ tracePropagationTargets: [] }));
+      await expect(fetch("http://localhost/cart/add")).rejects.toBe(failure);
+      captureError(failure, { form: "/cart/add" });
+      expect(reports).toHaveLength(1);
+      expect(reports[0].params).toEqual({ form: "/cart/add" });
+      expect(reports[0].error.backtrace).toEqual(["TypeError: Failed to fetch", "    at submit (https://shop.example/app.js:10:5)"]);
+    });
+
+    it("sends an unhandled rejection", async () => {
+      const failure = failedFetch();
+      init(config({ tracePropagationTargets: [] }));
+      await expect(fetch("http://localhost/cart/add")).rejects.toBe(failure);
+      rejectGlobally(failure);
+      expect(reports).toHaveLength(1);
+      expect(reports[0].error.name).toBe("TypeError");
+      expect(reports[0].error.backtrace).toEqual(["TypeError: Failed to fetch", "    at submit (https://shop.example/app.js:10:5)"]);
+    });
+
+    it("sends an uncaught error that the host threw from a callback", async () => {
+      const failure = failedFetch();
+      init(config({ tracePropagationTargets: [] }));
+      await expect(fetch("http://localhost/cart/add")).rejects.toBe(failure);
+      window.dispatchEvent(new ErrorEvent("error", { message: "Uncaught TypeError: Failed to fetch", filename: "https://shop.example/app.js", error: failure }));
+      expect(reports).toHaveLength(1);
+      expect(reports[0].error.backtrace).toEqual(["TypeError: Failed to fetch", "    at submit (https://shop.example/app.js:10:5)"]);
+    });
+
+    it("sends the error of headers that the wrapper cannot copy", async () => {
+      init(config());
+      const sdkFrame = "    at window.fetch (https://unpkg.com/@appsignal/browser@1.0.0/dist/browser.umd.js:180:9)";
+      const failure = await fetch("http://localhost/cart/add", { headers: [["X-Id"]] as unknown as HeadersInit })
+        .catch((error: Error) => error) as Error;
+      failure.stack = `TypeError: ${failure.message}\n${sdkFrame}\n    at submit (https://shop.example/app.js:10:5)`;
+      captureError(failure);
+      expect(reports).toHaveLength(1);
+      expect(reports[0].error.backtrace).toEqual([`TypeError: ${failure.message}`, "    at submit (https://shop.example/app.js:10:5)"]);
+    });
+
+    it("still drops a cancelled request", async () => {
+      const failure = new DOMException("The user aborted a request.", "AbortError");
+      failure.stack = "AbortError: The user aborted a request.\n    at window.fetch (https://unpkg.com/@appsignal/browser@1.0.0/dist/browser.umd.js:1000:32)";
+      respond = async () => { throw failure; };
+      init(config({ tracePropagationTargets: [] }));
+      await expect(fetch("http://localhost/cart/add")).rejects.toBe(failure);
+      rejectGlobally(failure);
+      expect(reports).toHaveLength(0);
+    });
+
+    it("still drops an error the SDK threw itself", () => {
+      init(config({ tracePropagationTargets: [] }));
+      const own = new TypeError("Failed to fetch");
+      own.stack = "TypeError: Failed to fetch\n    at send (https://unpkg.com/@appsignal/browser@1.0.0/dist/browser.umd.js:900:3)";
+      captureError(own);
+      expect(reports).toHaveLength(0);
+    });
+  });
+
   it("reports nothing for requests that failed while the device was offline", async () => {
     // Without this the retry queue fills with one report per attempt, and they
     // all arrive the moment connectivity returns.

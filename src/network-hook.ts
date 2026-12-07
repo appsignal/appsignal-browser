@@ -66,6 +66,7 @@ let underlyingXhrSend: typeof XMLHttpRequest.prototype.send;
 let underlyingXhrAbort: typeof XMLHttpRequest.prototype.abort;
 let underlyingXhrSetHeader: typeof XMLHttpRequest.prototype.setRequestHeader;
 const xhrsToReport = new Set<WatchedXhr>();
+const requestFailures = new WeakSet<object>();
 // The status an XHR reports when no HTTP response arrived: abort, network
 // failure or a blocked cross-origin request.
 enum XhrStatus {
@@ -96,6 +97,17 @@ export function onAfterRequest(fn: AfterRequestListener): () => void {
  * produce an automatic request-error report. */
 export function fetchPastHook(): typeof window.fetch {
   return installed ? underlyingFetch : window.fetch;
+}
+
+/** True for the error of a failed request that the hook wrapped. Its stack
+ * starts in the hook's wrapper, so the SDK must not take it for one of its own
+ * errors. */
+export function isRequestFailure(error: unknown): boolean {
+  return typeof error === "object" && error !== null && requestFailures.has(error);
+}
+
+function markRequestFailure(error: unknown): void {
+  if (typeof error === "object" && error !== null) requestFailures.add(error);
 }
 
 export function initNetworkHook(): void {
@@ -174,9 +186,15 @@ function patchFetch(): void {
       // empties the request's header list and refills it from `init.headers`
       // when that member is present. Seeding from both would put back a header
       // the caller removed, an Authorization among them.
-      const headers = init?.headers
-        ? new Headers(init.headers)
-        : new Headers(request?.headers);
+      let headers: Headers;
+      try {
+        headers = init?.headers
+          ? new Headers(init.headers)
+          : new Headers(request?.headers);
+      } catch (err) {
+        markRequestFailure(err);
+        throw err;
+      }
 
       const ctx: RequestContext = { url, method, headers };
       for (const listener of beforeListeners) {
@@ -210,6 +228,7 @@ function patchFetch(): void {
       const aborted = abortedBeforeSend
         || name === "AbortError"
         || (signal?.aborted === true && name !== "TimeoutError");
+      if (!aborted) markRequestFailure(err);
       const result: RequestResult = {
         url,
         method,
