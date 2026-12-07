@@ -174,6 +174,16 @@ describe("request failure traces", () => {
       rejectGlobally(failure);
       expect(reports).toHaveLength(1);
       expect(reports[0].error.name).toBe("TypeError");
+      expect(reports[0].error.backtrace).toEqual(["TypeError: Failed to fetch", "    at submit (https://shop.example/app.js:10:5)"]);
+    });
+
+    it("sends an uncaught error that the host threw from a callback", async () => {
+      const failure = failedFetch();
+      init(config({ tracePropagationTargets: [] }));
+      await expect(fetch("http://localhost/cart/add")).rejects.toBe(failure);
+      window.dispatchEvent(new ErrorEvent("error", { message: "Uncaught TypeError: Failed to fetch", filename: "https://shop.example/app.js", error: failure }));
+      expect(reports).toHaveLength(1);
+      expect(reports[0].error.backtrace).toEqual(["TypeError: Failed to fetch", "    at submit (https://shop.example/app.js:10:5)"]);
     });
 
     it("sends the error of headers that the wrapper cannot copy", async () => {
