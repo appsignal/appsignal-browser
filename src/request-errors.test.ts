@@ -176,6 +176,27 @@ describe("request failure traces", () => {
       expect(reports[0].error.name).toBe("TypeError");
     });
 
+    it("sends the error of headers that the wrapper cannot copy", async () => {
+      init(config());
+      const sdkFrame = "    at window.fetch (https://unpkg.com/@appsignal/browser@1.0.0/dist/browser.umd.js:180:9)";
+      const failure = await fetch("http://localhost/cart/add", { headers: [["X-Id"]] as unknown as HeadersInit })
+        .catch((error: Error) => error) as Error;
+      failure.stack = `TypeError: ${failure.message}\n${sdkFrame}\n    at submit (https://shop.example/app.js:10:5)`;
+      captureError(failure);
+      expect(reports).toHaveLength(1);
+      expect(reports[0].error.backtrace).toEqual([`TypeError: ${failure.message}`, "    at submit (https://shop.example/app.js:10:5)"]);
+    });
+
+    it("still drops a cancelled request", async () => {
+      const failure = new DOMException("The user aborted a request.", "AbortError");
+      failure.stack = "AbortError: The user aborted a request.\n    at window.fetch (https://unpkg.com/@appsignal/browser@1.0.0/dist/browser.umd.js:1000:32)";
+      respond = async () => { throw failure; };
+      init(config({ tracePropagationTargets: [] }));
+      await expect(fetch("http://localhost/cart/add")).rejects.toBe(failure);
+      rejectGlobally(failure);
+      expect(reports).toHaveLength(0);
+    });
+
     it("still drops an error the SDK threw itself", () => {
       init(config({ tracePropagationTargets: [] }));
       const own = new TypeError("Failed to fetch");

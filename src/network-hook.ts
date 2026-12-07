@@ -99,10 +99,15 @@ export function fetchPastHook(): typeof window.fetch {
   return installed ? underlyingFetch : window.fetch;
 }
 
-/** True for the error a native fetch rejected with. Its stack starts in the
- * hook's wrapper, so the SDK must not take it for one of its own errors. */
+/** True for the error of a failed request that the hook wrapped. Its stack
+ * starts in the hook's wrapper, so the SDK must not take it for one of its own
+ * errors. */
 export function isRequestFailure(error: unknown): boolean {
   return typeof error === "object" && error !== null && requestFailures.has(error);
+}
+
+function markRequestFailure(error: unknown): void {
+  if (typeof error === "object" && error !== null) requestFailures.add(error);
 }
 
 export function initNetworkHook(): void {
@@ -181,9 +186,15 @@ function patchFetch(): void {
       // empties the request's header list and refills it from `init.headers`
       // when that member is present. Seeding from both would put back a header
       // the caller removed, an Authorization among them.
-      const headers = init?.headers
-        ? new Headers(init.headers)
-        : new Headers(request?.headers);
+      let headers: Headers;
+      try {
+        headers = init?.headers
+          ? new Headers(init.headers)
+          : new Headers(request?.headers);
+      } catch (err) {
+        markRequestFailure(err);
+        throw err;
+      }
 
       const ctx: RequestContext = { url, method, headers };
       for (const listener of beforeListeners) {
@@ -210,7 +221,6 @@ function patchFetch(): void {
       }
       return response;
     } catch (err) {
-      if (typeof err === "object" && err !== null) requestFailures.add(err);
       // A cancelled fetch rejects with AbortError, which is not a failure.
       const name = (err as { name?: string } | null)?.name;
       // Custom abort reasons still mean cancellation. TimeoutError is a
@@ -218,6 +228,7 @@ function patchFetch(): void {
       const aborted = abortedBeforeSend
         || name === "AbortError"
         || (signal?.aborted === true && name !== "TimeoutError");
+      if (!aborted) markRequestFailure(err);
       const result: RequestResult = {
         url,
         method,
