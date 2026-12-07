@@ -1,5 +1,5 @@
 import type { EventVital } from "./types.js";
-import { scrubPageUrl, stripTrailingSlash, timeOrigin, attemptCleanup } from "./utils.js";
+import { scrubPageUrl, stripTrailingSlash, timeOrigin, attemptCleanup, redactedPageRoute } from "./utils.js";
 import { onFCP, onLCP, onTTFB } from "web-vitals";
 import type { Metric } from "web-vitals";
 
@@ -319,10 +319,11 @@ function normalizeRouteTemplate(template: string | null): string {
   return stripTrailingSlash((template ?? "").trim());
 }
 
-/** The route the user is on: the host's template, or the path when the host
- * set none. Errors group by it, and traced requests name it as their caller. */
+/** The route the user is on: the host's template, else the `redactPaths`
+ * pattern that matches, else the path. Errors group by it, and traced requests
+ * name it as their caller. */
 export function currentRoute(): string {
-  return currentRouteTemplate || stripTrailingSlash(location.pathname);
+  return currentRouteTemplate || redactedPageRoute() || stripTrailingSlash(location.pathname);
 }
 
 export function setRouteTemplate(template: string | null): void {
@@ -356,8 +357,7 @@ export function destroyVitals(): void {
 // --- helpers ----------------------------------------------------------------
 
 function resolvePageUrl(): string {
-  if (currentRouteTemplate) return currentRouteTemplate;
-  return scrubPageUrl(location.href, allowlist);
+  return currentRouteTemplate || redactedPageRoute() || scrubPageUrl(location.href, allowlist);
 }
 
 function toEpoch(entryTime: number): number {

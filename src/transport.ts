@@ -249,6 +249,9 @@ function doFetch(body: string, attempt: number, kind: Kind): void {
   if (baseEndpoint === "") return;
   fetchPastHook()(urlFor(kind), {
     method: "POST",
+    // The default endpoint is the page's own origin, and a same-origin request
+    // sends the full page URL as its `Referer`.
+    referrerPolicy: "no-referrer",
     headers: { "Content-Type": contentTypeFor(kind) },
     body,
   })

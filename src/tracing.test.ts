@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { initTracing, traceIdForRequest, destroyTracing } from "./tracing.js";
 import { initNetworkHook, destroyNetworkHook, onAfterRequest } from "./network-hook.js";
 import { setRouteTemplate } from "./vitals.js";
+import { setPathRedactions } from "./utils.js";
 
 describe("tracing", () => {
   describe("traceIdForRequest", () => {
@@ -61,6 +62,22 @@ describe("tracing", () => {
       await window.fetch("http://localhost/api/test");
 
       expect(sentHeaders()?.get("tracestate")).toBe("appsignal=service:Shop_ web_1:eu_caf_;action:/");
+    });
+
+    it("names the redactPaths pattern as the caller, not the path", async () => {
+      const sentHeaders = captureFetchHeaders();
+      history.pushState(null, "", "/invite/s3cr3t");
+      setPathRedactions(["/invite/:token"]);
+      initTracing(["localhost/**"], "Shop");
+
+      try {
+        await window.fetch("http://localhost/api/test");
+      } finally {
+        setPathRedactions([]);
+        history.pushState(null, "", "/");
+      }
+
+      expect(sentHeaders()?.get("tracestate")).toBe("appsignal=service:Shop;action:/invite/:token");
     });
 
     it("replaces a lone surrogate in the service name instead of failing", async () => {

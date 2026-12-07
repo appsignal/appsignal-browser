@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
-import { storage, resetStorageFallback, seededRandom, scrubPageUrl, scrubUrl, uuidv4, uuidv7, pruneForJson, pruneRecordForJson, logError, isOwnLogLine, attemptCleanup } from "./utils.js";
+import { storage, resetStorageFallback, seededRandom, scrubPageUrl, scrubUrl, setPathRedactions, uuidv4, uuidv7, pruneForJson, pruneRecordForJson, logError, isOwnLogLine, attemptCleanup } from "./utils.js";
 
 describe("logError", () => {
   afterEach(() => {
@@ -414,6 +414,165 @@ describe("scrubPageUrl", () => {
 
   it("does not invent a page out of an empty string", () => {
     expect(scrubPageUrl("", [])).toBe("");
+  });
+});
+
+describe("redactPaths", () => {
+  afterEach(() => {
+    setPathRedactions([]);
+    vi.restoreAllMocks();
+  });
+
+  it("sends each :name segment as its name and keeps the rest of the path after **", () => {
+    setPathRedactions(["/measurements/:uuid/:token/:locale/**"]);
+
+    expect(scrubUrl("https://app.com/measurements/7f3c/s3cr3t/en/step/2", [])).toBe(
+      "https://app.com/measurements/:uuid/:token/:locale/step/2",
+    );
+  });
+
+  it("matches a path only with the same number of segments", () => {
+    setPathRedactions(["/invite/:token"]);
+
+    expect(scrubUrl("https://app.com/invite/abc", [])).toBe("https://app.com/invite/:token");
+    expect(scrubUrl("https://app.com/invite/abc/accept", [])).toBe("https://app.com/invite/abc/accept");
+    expect(scrubUrl("https://app.com/invite", [])).toBe("https://app.com/invite");
+  });
+
+  it("lets a final ** match nothing", () => {
+    setPathRedactions(["/invite/:token/**"]);
+
+    expect(scrubUrl("https://app.com/invite/abc", [])).toBe("https://app.com/invite/:token");
+  });
+
+  it("matches a literal segment only when it is equal", () => {
+    setPathRedactions(["/invite/:token"]);
+
+    expect(scrubUrl("https://app.com/Invite/abc", [])).toBe("https://app.com/Invite/abc");
+  });
+
+  it("keeps a * segment and the trailing slash", () => {
+    setPathRedactions(["/teams/*/invite/:token"]);
+
+    expect(scrubUrl("https://app.com/teams/acme/invite/abc/", [])).toBe(
+      "https://app.com/teams/acme/invite/:token/",
+    );
+  });
+
+  it("matches a pattern with a host on that host only", () => {
+    setPathRedactions(["api.example.com/v1/sessions/:token/**"]);
+
+    expect(scrubUrl("https://api.example.com/v1/sessions/abc/answers", [])).toBe(
+      "https://api.example.com/v1/sessions/:token/answers",
+    );
+    expect(scrubUrl("https://app.example.com/v1/sessions/abc/answers", [])).toBe(
+      "https://app.example.com/v1/sessions/abc/answers",
+    );
+  });
+
+  it("applies the first pattern that matches", () => {
+    setPathRedactions(["/invite/:code", "/invite/:token"]);
+
+    expect(scrubUrl("https://app.com/invite/abc", [])).toBe("https://app.com/invite/:code");
+  });
+
+  it("still filters the query after it redacts the path", () => {
+    setPathRedactions(["/invite/:token"]);
+
+    expect(scrubUrl("https://app.com/invite/abc?utm_source=mail&email=a@b.c", ["utm_*"])).toBe(
+      "https://app.com/invite/:token?utm_source=mail",
+    );
+  });
+
+  it("redacts the path of a hash route and keeps its query", () => {
+    setPathRedactions(["/invite/:token"]);
+
+    expect(scrubUrl("https://app.com/#/invite/abc?step=2", [])).toBe("https://app.com/#/invite/:token?step=2");
+    expect(scrubUrl("https://app.com/#!/invite/abc", [])).toBe("https://app.com/#!/invite/:token");
+  });
+
+  it("redacts the page URL", () => {
+    setPathRedactions(["/invite/:token"]);
+
+    expect(scrubPageUrl("https://app.com/invite/abc/", [])).toBe("https://app.com/invite/:token");
+  });
+
+  it("matches a path that ends in more than one slash", () => {
+    setPathRedactions(["/invite/:token"]);
+
+    expect(scrubPageUrl("https://app.com/invite/s3cr3t//", [])).toBe("https://app.com/invite/:token");
+  });
+
+  it("does not let * or :name match an empty segment", () => {
+    setPathRedactions(["/teams/*/invite/:token"]);
+
+    expect(scrubUrl("https://app.com/teams//invite/abc", [])).toBe("https://app.com/teams//invite/abc");
+  });
+
+  it("matches a host without a port on each port, and a host with a port on that port only", () => {
+    setPathRedactions(["app.example.com/invite/:token", "api.example.com:8443/v1/:token"]);
+
+    expect(scrubUrl("https://app.example.com:8443/invite/abc", [])).toBe(
+      "https://app.example.com:8443/invite/:token",
+    );
+    expect(scrubUrl("https://api.example.com:9000/v1/abc", [])).toBe("https://api.example.com:9000/v1/abc");
+    expect(scrubUrl("https://api.example.com:8443/v1/abc", [])).toBe("https://api.example.com:8443/v1/:token");
+  });
+
+  it("matches a host without a port when the pattern names a default port", () => {
+    setPathRedactions(["app.example.com:443/invite/:token"]);
+
+    expect(scrubUrl("https://app.example.com/invite/abc", [])).toBe("https://app.example.com/invite/:token");
+  });
+
+  it("matches a literal segment that the pattern percent-encodes", () => {
+    setPathRedactions(["/caf%C3%A9/:token"]);
+
+    expect(scrubUrl("https://app.com/café/abc", [])).toBe("https://app.com/caf%C3%A9/:token");
+  });
+
+  it("skips and logs a pattern without its leading slash and a * inside a segment", () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    setPathRedactions(["invite/:token", "/a**/:token", "/a*/:token", "LOCALHOST:3000/invite/:token"]);
+
+    expect(consoleError).toHaveBeenCalledTimes(3);
+    expect(scrubUrl("http://localhost:3000/invite/abc", [])).toBe("http://localhost:3000/invite/:token");
+  });
+
+  it("matches a literal segment that the URL percent-encodes", () => {
+    setPathRedactions(["/café/:token"]);
+
+    expect(scrubUrl("https://app.com/café/abc", [])).toBe("https://app.com/caf%C3%A9/:token");
+  });
+
+  it("skips and logs a glob in the host", () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    setPathRedactions(["*.example.com/invite/:token"]);
+
+    expect(consoleError).toHaveBeenCalledTimes(1);
+    expect(scrubUrl("https://app.example.com/invite/abc", [])).toBe("https://app.example.com/invite/abc");
+  });
+
+  it("skips and logs a pattern that is not a string, and a list that is not an array", () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    setPathRedactions([42, "/invite/:token"] as unknown as string[]);
+    expect(scrubUrl("https://app.com/invite/abc", [])).toBe("https://app.com/invite/:token");
+
+    setPathRedactions("/invite/:token" as unknown as string[]);
+    expect(scrubUrl("https://app.com/invite/abc", [])).toBe("https://app.com/invite/abc");
+    expect(consoleError).toHaveBeenCalledTimes(2);
+  });
+
+  it("skips and logs an invalid pattern, and applies the others", () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    setPathRedactions(["invite", "/invite//:token", "/**/:token", "/invite/:", "/invite/:token"]);
+
+    expect(consoleError).toHaveBeenCalledTimes(4);
+    expect(scrubUrl("https://app.com/invite/abc", [])).toBe("https://app.com/invite/:token");
   });
 });
 

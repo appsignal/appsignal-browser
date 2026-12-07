@@ -38,6 +38,7 @@ let beforeErrorHook: ((event: IncomingError) => IncomingError | null) | undefine
 // would ship raw query params (tokens, emails, OAuth fragments) — bypassing the
 // privacy gate every other capture path goes through.
 let allowlist: string[] = [];
+let pageUrlAtInit = "";
 let networkBlocklist: string[] = [];
 // A request error that reached transport. Permanent: a report for that object
 // exists, so no later route may send a second one.
@@ -142,6 +143,7 @@ export function initErrors(
 
   config = resolved;
   allowlist = queryParamsAllowlist;
+  pageUrlAtInit = location.href;
   appVersion = version;
   serviceName = service;
   networkBlocklist = blockedRequests;
@@ -413,7 +415,7 @@ function toFrontendTransaction(error: BrowserError, trace?: ErrorTrace): Fronten
     error: {
       name: error.error_class || "Error",
       message: error.message,
-      backtrace: error.stack ? error.stack.split("\n") : [],
+      backtrace: error.stack ? scrubStack(error.stack).split("\n") : [],
     },
     breadcrumbs: error.breadcrumbs.map(toTransactionBreadcrumb),
     // Error tags are exactly what the host set via setTags (already coerced and
@@ -474,6 +476,32 @@ function actionForBreadcrumb(
 }
 
 const SDK_MARKERS = ["@appsignal/browser", "browser.umd.js", "browser.esm.js"];
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function withoutFragment(url: string): string {
+  const hashStart = url.indexOf("#");
+  return hashStart === -1 ? url : url.slice(0, hashStart);
+}
+
+/** An inline script or an inline event handler has the page URL as its file
+ * in a stack frame. A script that ran before a `pushState` has the earlier
+ * URL, so the URL at init is scrubbed too. A URL is replaced only where a line
+ * number follows it: a page URL can start a longer URL, such as the same URL
+ * with a query or a script next to the page, and that URL must not change. */
+function scrubStack(stack: string): string {
+  const urls = [pageUrlAtInit, location.href].flatMap((url) => [url, withoutFragment(url)]);
+  let scrubbed = stack;
+  for (const url of new Set(urls)) {
+    const safe = url ? scrubUrl(url, allowlist) : url;
+    if (safe !== url) {
+      scrubbed = scrubbed.replace(new RegExp(`${escapeRegExp(url)}(?=:\\d)`, "g"), () => safe);
+    }
+  }
+  return scrubbed;
+}
 
 function isOwnError(filename?: string, stack?: string): boolean {
   const haystack = (filename || "") + (stack || "");
