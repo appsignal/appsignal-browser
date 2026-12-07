@@ -297,7 +297,7 @@ https://example.com/measurements/7f3c/s3cr3t/en/step/2
   → https://example.com/measurements/:uuid/:token/:locale/step/2
 ```
 
-When you set no route template, the pattern that matches the page path is also its route. Errors group by it, vitals aggregate by it, and the `tracestate` header names it. So a secret in the path does not make one error group for each value. A template from `setRouteTemplate` wins over the pattern. A hash route does not give a route.
+When you set no route template, the pattern that matches the page path is also its route. Errors group by it, vitals aggregate by it, and the `tracestate` header names it. So a secret in the path does not make one error group for each value. A template from `setRouteTemplate` wins over the pattern. Use the parameter names of your router in the pattern, so that the pattern and the template are the same string. If they differ, such as `/invite/:token` and `/invite/:code`, errors before your router sets the template go into a different group than the errors after it. A hash route does not give a route.
 
 Send a fixed name such as `:token` for each secret. Do not try to keep part of the value, for example a hash of it. Such a value still makes one group for each user. If a segment after the secret holds an identifier too, redact that segment as well.
 
