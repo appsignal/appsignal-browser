@@ -66,6 +66,7 @@ let underlyingXhrSend: typeof XMLHttpRequest.prototype.send;
 let underlyingXhrAbort: typeof XMLHttpRequest.prototype.abort;
 let underlyingXhrSetHeader: typeof XMLHttpRequest.prototype.setRequestHeader;
 const xhrsToReport = new Set<WatchedXhr>();
+const requestFailures = new WeakSet<object>();
 // The status an XHR reports when no HTTP response arrived: abort, network
 // failure or a blocked cross-origin request.
 enum XhrStatus {
@@ -96,6 +97,12 @@ export function onAfterRequest(fn: AfterRequestListener): () => void {
  * produce an automatic request-error report. */
 export function fetchPastHook(): typeof window.fetch {
   return installed ? underlyingFetch : window.fetch;
+}
+
+/** True for the error a native fetch rejected with. Its stack starts in the
+ * hook's wrapper, so the SDK must not take it for one of its own errors. */
+export function isRequestFailure(error: unknown): boolean {
+  return typeof error === "object" && error !== null && requestFailures.has(error);
 }
 
 export function initNetworkHook(): void {
@@ -203,6 +210,7 @@ function patchFetch(): void {
       }
       return response;
     } catch (err) {
+      if (typeof err === "object" && err !== null) requestFailures.add(err);
       // A cancelled fetch rejects with AbortError, which is not a failure.
       const name = (err as { name?: string } | null)?.name;
       // Custom abort reasons still mean cancellation. TimeoutError is a
