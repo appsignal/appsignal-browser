@@ -1,5 +1,44 @@
 # AppSignal for Browsers Changelog
 
+## 1.0.0-beta.11
+
+_Published on 2026-12-07._
+
+### Added
+
+- Send the context of `captureError` with the error. The second argument of `captureError(error, context)` now goes to AppSignal as the `params` of the error. The React `ErrorBoundary` sends its component name and component stack this way. The SDK replaces a context over 32 KB with a `[Truncated: over 32 KB]` marker, and still sends the error.
+
+  **Action needed:** If you already pass a context to `captureError`, or use the React `ErrorBoundary`, check what the context holds before you upgrade, because the SDK now sends it. Use `beforeError` to change or remove it.
+
+  (minor [05e1380](https://github.com/appsignal/appsignal-browser/commit/05e1380359751d2825bfa2d3801777a05e3a90e1))
+- Add the `privacy.redactPaths` option to remove secrets from the paths of captured URLs. Each entry is a route pattern, such as `/invite/:token`. The SDK sends `:token` in place of the segment in that position. It applies the patterns to each URL that `queryParamsAllowlist` scrubs. When you do not call `setRouteTemplate`, errors and vitals group by the pattern that matches the page path, so a secret in the path does not make one error group for each value. The `tracestate` header also names the pattern. (minor [6ff1044](https://github.com/appsignal/appsignal-browser/commit/6ff1044d0487fef24cc29cbb0cea1997c6028afa))
+
+### Changed
+
+- Remove the message and the data of a breadcrumb when `beforeBreadcrumb` throws. The breadcrumb keeps its time and its category, and its message becomes `[Removed: beforeBreadcrumb failed]`, so the trail of an error shows that the hook is broken. The SDK recorded the breadcrumb unchanged before, so a hook with a bug let through what it was there to remove.
+
+  **Action needed:** Make sure that your `beforeBreadcrumb` hook does not throw for any breadcrumb. A hook that reads `breadcrumb.data.url` throws for an error breadcrumb, which has no `data`, and that breadcrumb now goes out as the marker. Use `breadcrumb.data?.url`, or check the category first.
+
+  (minor [05e1380](https://github.com/appsignal/appsignal-browser/commit/05e1380359751d2825bfa2d3801777a05e3a90e1))
+- Send an error without its context when `beforeError` throws, and log the failure of the hook once. The SDK sent the error unchanged before, which for a failed request included `params.request`.
+
+  **Action needed:** Make sure that your `beforeError` hook does not throw for any error. A failed request for which the hook throws now goes out without `params.request`.
+
+  (minor [05e1380](https://github.com/appsignal/appsignal-browser/commit/05e1380359751d2825bfa2d3801777a05e3a90e1))
+- Copy only plain objects and arrays from an error context and from breadcrumb data. Each other object, such as a DOM node, an event or an instance of your own class, becomes the name of its class, for example `[HTMLInputElement]`, unless it has a `toJSON` method. An error becomes its name and its message. The copy took the own properties of each object before, and React keeps the value of an input in the properties of its node. A framework object that is a plain object, such as a Vue component instance, is still copied.
+
+  **Action needed:** If you pass an instance of your own class in the `data` of a breadcrumb, pass the fields that you need as plain values.
+
+  (minor [05e1380](https://github.com/appsignal/appsignal-browser/commit/05e1380359751d2825bfa2d3801777a05e3a90e1))
+- Keep the log lines of the SDK out of the console breadcrumbs. Such a line used one of the 25 breadcrumbs of an error, and it can quote the exception of a host hook. `captureError` also ignores a call that a console wrapper of the host makes while the SDK writes such a line. (patch [05e1380](https://github.com/appsignal/appsignal-browser/commit/05e1380359751d2825bfa2d3801777a05e3a90e1))
+
+### Fixed
+
+- Repair half of an emoji in each payload that the SDK sends. The SDK cuts a click label at 50 characters and a console line at 200, and a cut inside an emoji made the server refuse the whole payload. (patch [05e1380](https://github.com/appsignal/appsignal-browser/commit/05e1380359751d2825bfa2d3801777a05e3a90e1))
+- Scrub the script URL of a long task breadcrumb with `privacy.queryParamsAllowlist` and `privacy.redactPaths`, as the SDK does with each other captured URL. The SDK sent the query string of that URL unchanged before. (patch [6ff1044](https://github.com/appsignal/appsignal-browser/commit/6ff1044d0487fef24cc29cbb0cea1997c6028afa))
+- Scrub the page URL in the stack trace of an error with `privacy.queryParamsAllowlist` and `privacy.redactPaths`. An error from an inline script or an inline event handler has the page URL in its stack frames, and the SDK sent its query string unchanged before. (patch [6ff1044](https://github.com/appsignal/appsignal-browser/commit/6ff1044d0487fef24cc29cbb0cea1997c6028afa))
+- The SDK's own requests no longer send a `Referer` header. The default endpoint is the page's origin, so each request sent the full page URL, with its query string, to that endpoint. A request that the SDK sends with `sendBeacon` cannot remove the header. For that request, the `Referrer-Policy` of your page applies. (patch [6ff1044](https://github.com/appsignal/appsignal-browser/commit/6ff1044d0487fef24cc29cbb0cea1997c6028afa))
+
 ## 1.0.0-beta.10
 
 _Published on 2026-12-03._
