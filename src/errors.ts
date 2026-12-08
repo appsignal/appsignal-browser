@@ -13,8 +13,7 @@ import { addBreadcrumb, getErrorBreadcrumbs } from "./breadcrumbs.js";
 import { BEACON_MAX_BYTES, byteSize, sendError } from "./transport.js";
 import { currentRoute } from "./vitals.js";
 import type { RequestResult } from "./network-hook.js";
-import { isRequestFailure } from "./network-hook.js";
-import { scrubPageUrl, scrubUrl, safeUrl, globMatch, errorLike, pruneRecordForJson, applyHook, logError, isOwnLogLine, attemptCleanup } from "./utils.js";
+import { scrubPageUrl, scrubUrl, safeUrl, globMatch, errorLike, pruneRecordForJson, applyHook, logError, isOwnLogLine, attemptCleanup, isHostError } from "./utils.js";
 
 // Subscribers fired after an error has cleared every gate (sample_rate,
 // beforeError, dedupe) and been handed to transport. Other modules
@@ -505,7 +504,7 @@ function scrubStack(stack: string): string {
 }
 
 function stackOf(error: unknown, stack?: string): string | undefined {
-  if (!stack || !isRequestFailure(error)) return stack;
+  if (!stack || !isHostError(error)) return stack;
   return stack
     .split("\n")
     .filter((line) => !SDK_MARKERS.some((marker) => line.includes(marker)))

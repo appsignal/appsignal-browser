@@ -3,7 +3,7 @@ import { RingBuffer } from "./ring-buffer.js";
 import { touchActivity } from "./session.js";
 import { getLastErrorTimestamp } from "./errors.js";
 import { traceIdForRequest } from "./tracing.js";
-import { safeUrl, globMatch, scrubUrl, timeOrigin, errorLike, pruneRecordForJson, applyHook, attemptCleanup, isOwnLogLine, logError } from "./utils.js";
+import { safeUrl, globMatch, scrubUrl, timeOrigin, errorLike, pruneRecordForJson, applyHook, attemptCleanup, callHost, isOwnLogLine, logError } from "./utils.js";
 import { onAfterRequest, type RequestResult } from "./network-hook.js";
 import { onVisibilityChange, onPageHide, onConnectivityChange } from "./lifecycle.js";
 
@@ -124,7 +124,7 @@ function ensureNavigationHook(): void {
     const previous = current.__appsignalOrig ?? current;
     const wrapper = function (this: History, ...args: Parameters<History["pushState"]>): void {
       dispatchPre();
-      previous.apply(this, args);
+      callHost(() => previous.apply(this, args));
       dispatchPost();
     } as NavPatchedFn<History["pushState"]>;
     wrapper.__appsignalOrig = previous;
