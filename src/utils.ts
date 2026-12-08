@@ -245,6 +245,30 @@ export function logError(message: string, error?: unknown): void {
   }
 }
 
+const hostErrors = new WeakSet<object>();
+
+/** True for an error that a native method or host code threw inside an SDK
+ * wrapper. Its stack has a frame of the wrapper, so the SDK must not take it
+ * for one of its own errors. */
+export function isHostError(error: unknown): boolean {
+  return typeof error === "object" && error !== null && hostErrors.has(error);
+}
+
+export function markHostError(error: unknown): void {
+  if (typeof error === "object" && error !== null) hostErrors.add(error);
+}
+
+/** Call a native method or host code from inside an SDK wrapper, and mark
+ * what it throws as the host's. */
+export function callHost<T>(fn: () => T): T {
+  try {
+    return fn();
+  } catch (error) {
+    markHostError(error);
+    throw error;
+  }
+}
+
 /** Run one teardown step. Cleanup is a postcondition, not an all-or-nothing
  * sequence: one hostile browser API or foreign wrapper must not prevent the
  * remaining steps, and the failure belongs in the console.

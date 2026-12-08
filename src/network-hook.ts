@@ -5,7 +5,7 @@
 // left pointing at an orphaned wrapper. One patch with subscribers is the
 // same pattern the navigation hook in breadcrumbs.ts already uses.
 
-import { attemptCleanup } from "./utils.js";
+import { attemptCleanup, callHost, markHostError } from "./utils.js";
 
 export interface RequestContext {
   url: string;
@@ -66,7 +66,6 @@ let underlyingXhrSend: typeof XMLHttpRequest.prototype.send;
 let underlyingXhrAbort: typeof XMLHttpRequest.prototype.abort;
 let underlyingXhrSetHeader: typeof XMLHttpRequest.prototype.setRequestHeader;
 const xhrsToReport = new Set<WatchedXhr>();
-const requestFailures = new WeakSet<object>();
 // The status an XHR reports when no HTTP response arrived: abort, network
 // failure or a blocked cross-origin request.
 enum XhrStatus {
@@ -97,17 +96,6 @@ export function onAfterRequest(fn: AfterRequestListener): () => void {
  * produce an automatic request-error report. */
 export function fetchPastHook(): typeof window.fetch {
   return installed ? underlyingFetch : window.fetch;
-}
-
-/** True for the error of a failed request that the hook wrapped. Its stack
- * starts in the hook's wrapper, so the SDK must not take it for one of its own
- * errors. */
-export function isRequestFailure(error: unknown): boolean {
-  return typeof error === "object" && error !== null && requestFailures.has(error);
-}
-
-function markRequestFailure(error: unknown): void {
-  if (typeof error === "object" && error !== null) requestFailures.add(error);
 }
 
 export function initNetworkHook(): void {
@@ -192,7 +180,7 @@ function patchFetch(): void {
           ? new Headers(init.headers)
           : new Headers(request?.headers);
       } catch (err) {
-        markRequestFailure(err);
+        markHostError(err);
         throw err;
       }
 
@@ -228,7 +216,7 @@ function patchFetch(): void {
       const aborted = abortedBeforeSend
         || name === "AbortError"
         || (signal?.aborted === true && name !== "TimeoutError");
-      if (!aborted) markRequestFailure(err);
+      if (!aborted) markHostError(err);
       const result: RequestResult = {
         url,
         method,
@@ -431,6 +419,7 @@ function patchXhr(): void {
       xhr._appsignalSdkTraceparent = previousSdkTraceparent;
       xhr._appsignalMethod = previousMethod;
       xhr._appsignalUrl = previousUrl;
+      markHostError(error);
       throw error;
     }
     if (sending) {
@@ -450,7 +439,7 @@ function patchXhr(): void {
   underlyingXhrSetHeader = XMLHttpRequest.prototype.setRequestHeader;
   XMLHttpRequest.prototype.setRequestHeader = function (name: string, value: string) {
     const xhr = this as WatchedXhr;
-    const result = underlyingXhrSetHeader.call(this, name, value);
+    const result = callHost(() => underlyingXhrSetHeader.call(this, name, value));
     // Recorded only once the call is accepted: a rejected one leaves no header
     // on the request, so the SDK must still apply its own.
     const headers = xhr._appsignalHostHeaders ??= new Map();
@@ -490,7 +479,7 @@ function patchXhr(): void {
     const method = (xhr._appsignalMethod || "GET").toUpperCase();
     // Opened before the SDK patched open(), so there is no url to report or
     // propagate to.
-    if (!url) return underlyingXhrSend.call(this, body);
+    if (!url) return callHost(() => underlyingXhrSend.call(this, body));
 
     watchXhr(xhr);
     const previous = xhr._appsignalSending;
@@ -538,6 +527,7 @@ function patchXhr(): void {
       // if there is one, keeps its own record.
       xhr._appsignalSending = previous ?? null;
       if (!previous && !xhr._appsignalParked) xhrsToReport.delete(xhr);
+      markHostError(error);
       throw error;
     }
   };
